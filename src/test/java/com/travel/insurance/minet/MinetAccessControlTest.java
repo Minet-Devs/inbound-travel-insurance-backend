@@ -35,6 +35,9 @@ class MinetAccessControlTest {
     private com.travel.insurance.claim.ClaimService claimService;
 
     @MockBean
+    private MinetVisitorExcelWriter minetVisitorExcelWriter;
+
+    @MockBean
     private JwtTokenProvider jwtTokenProvider;
 
     @Test
@@ -59,6 +62,14 @@ class MinetAccessControlTest {
         when(minetClaimSyncService.syncClaim(claimId)).thenReturn(new MinetClaimSyncResponse(claimId, true));
 
         mockMvc.perform(post("/api/v1/claims/{id}/minet-sync", claimId).with(csrf())).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void adminCanExport() throws Exception {
+        when(minetVisitorExcelWriter.write(org.mockito.ArgumentMatchers.any())).thenReturn(new byte[]{1});
+
+        mockMvc.perform(get("/api/v1/visitors/export/minet-excel")).andExpect(status().isOk());
     }
 
     @Test
@@ -97,5 +108,11 @@ class MinetAccessControlTest {
     void nonAdminCannotLookUpMemberByCertificate() throws Exception {
         mockMvc.perform(get("/api/v1/visitors/minet/certificate/ACME-2026-000123"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "CONTACT_CENTER")
+    void nonAdminCannotExport() throws Exception {
+        mockMvc.perform(get("/api/v1/visitors/export/minet-excel")).andExpect(status().isForbidden());
     }
 }
