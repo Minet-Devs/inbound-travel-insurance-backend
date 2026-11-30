@@ -2368,7 +2368,8 @@ paginated JSON (for UI tables), PDF, or Excel.
   (`visitors-report.xlsx`, single `Visitors` sheet).
 - **Columns**: Visitor Name, Gender, Passport Number, Nationality, Travel
   Dates (`yyyy-MM-dd to yyyy-MM-dd`, from `dateIn`/`dateOut`), Email,
-  Telephone, Insurer Name (resolved via `InsurerService.namesByIds`).
+  Telephone, Insurer Name (resolved via `InsurerService.namesByIds`),
+  Created Date (visitor `createdDate`, UTC, `dd MMM yyyy HH:mm`).
 - **Optional filters**: `insurerId`, `status` (`VisitorStatus`; unknown value
   → 400), `dateFrom`/`dateTo` (inclusive, applied to `dateIn`). Rows are
   ordered by `dateIn` descending (name/passport are encrypted so cannot be

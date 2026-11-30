@@ -301,7 +301,8 @@ class ReportServiceImplTest {
                 "jane@example.com", "+254700000000",
                 LocalDate.of(2026, 8, 1), LocalDate.of(2026, 11, 1), LocalDate.of(2027, 8, 1),
                 null, "Tourism", "photo", null, VisitorStatus.ACTIVE, null, null,
-                null, null, null, null, null, null, null, Instant.now(), Instant.now());
+                null, null, null, null, null, null, null,
+                Instant.parse("2026-08-05T10:30:00Z"), Instant.now());
     }
 
     private Sheet readSheet(byte[] xlsx) throws Exception {
@@ -320,11 +321,12 @@ class ReportServiceImplTest {
         List<String> headers = new ArrayList<>();
         sheet.getRow(0).forEach(c -> headers.add(c.getStringCellValue()));
         assertThat(headers).containsExactly("Visitor Name", "Gender", "Passport Number", "Nationality",
-                "Travel Dates", "Email", "Telephone", "Insurer Name");
+                "Travel Dates", "Email", "Telephone", "Insurer Name", "Created Date");
         List<String> row = new ArrayList<>();
         sheet.getRow(1).forEach(c -> row.add(c.getStringCellValue()));
         assertThat(row).containsExactly("Jane Traveler", "FEMALE", "P1234567", "German",
-                "2026-08-01 to 2026-11-01", "jane@example.com", "+254700000000", "Minet Insurance");
+                "2026-08-01 to 2026-11-01", "jane@example.com", "+254700000000", "Minet Insurance",
+                "05 Aug 2026 10:30");
     }
 
     @Test
