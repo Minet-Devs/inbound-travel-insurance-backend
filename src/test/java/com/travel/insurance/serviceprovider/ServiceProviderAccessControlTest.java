@@ -17,7 +17,9 @@ import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(ServiceProviderController.class)
@@ -62,5 +64,39 @@ class ServiceProviderAccessControlTest {
     void insurerUserCannotListServiceProviders() throws Exception {
         mockMvc.perform(get("/api/v1/service-providers"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "VISITOR")
+    void visitorCanListServiceProviders() throws Exception {
+        when(serviceProviderService.list(any(), any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
+
+        mockMvc.perform(get("/api/v1/service-providers")).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "VISITOR")
+    void visitorCanReadSingleServiceProvider() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(serviceProviderService.getById(id)).thenReturn(null);
+
+        mockMvc.perform(get("/api/v1/service-providers/{id}", id)).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "VISITOR")
+    void visitorStillCanUseNearby() throws Exception {
+        mockMvc.perform(get("/api/v1/service-providers/nearby")
+                        .param("lat", "-1.29").param("lng", "36.82").param("radiusKm", "5"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "VISITOR")
+    void visitorCannotEditOrDeleteServiceProvider() throws Exception {
+        UUID id = UUID.randomUUID();
+        mockMvc.perform(put("/api/v1/service-providers/{id}", id).contentType("application/json").content("{}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/v1/service-providers/{id}", id)).andExpect(status().isForbidden());
     }
 }

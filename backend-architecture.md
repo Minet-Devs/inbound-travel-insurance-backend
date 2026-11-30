@@ -691,8 +691,10 @@ Policy
   computed in-app (`ServiceProviderServiceImpl.findNearby`) rather than in
   the database — there's no PostGIS/spatial extension in this project.
   Access follows the rest of `/api/v1/service-providers/**`: `ADMIN` or
-  `PROVIDER_USER` only (`SecurityConfig`), except the paged list
-  `GET /api/v1/service-providers`, which `CONTACT_CENTER` may also call.
+  `PROVIDER_USER` only (`SecurityConfig`), except: the paged list
+  `GET /api/v1/service-providers`, which `CONTACT_CENTER` and `VISITOR` may also call; `GET .../nearby`
+  (`ADMIN`, `PROVIDER_USER`, `VISITOR`); and `GET .../{id}`, which `VISITOR` may also call. Visitors get the
+  same full response as staff, and cannot edit or delete (`PUT`/`DELETE` stay `ADMIN`/`PROVIDER_USER`).
 - A **TouristAttraction** (`name` unique, case-insensitively at the service
   layer; `county`, both required) maps a park/reserve/landmark to the county it
   sits in. It has plain CRUD at `/api/v1/tourist-attractions` — writes are
