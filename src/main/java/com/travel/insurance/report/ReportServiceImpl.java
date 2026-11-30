@@ -347,7 +347,7 @@ public class ReportServiceImpl implements ReportService {
             Sheet sheet = workbook.createSheet("Visitors");
             CellStyle headerStyle = createHeaderStyle(workbook);
             String[] headers = {"Visitor Name", "Gender", "Passport Number", "Nationality",
-                    "Travel Dates", "Email", "Telephone", "Insurer Name"};
+                    "Travel Dates", "Email", "Telephone", "Insurer Name", "Created Date"};
             Row headerRow = sheet.createRow(0);
             for (int i = 0; i < headers.length; i++) {
                 setCell(headerRow, i, headers[i], headerStyle);
@@ -363,6 +363,9 @@ public class ReportServiceImpl implements ReportService {
                 setCell(row, 5, v.email(), null);
                 setCell(row, 6, v.phoneNumber(), null);
                 setCell(row, 7, insurerNames.get(v.insurerId()), null);
+                setCell(row, 8, v.createdDate() != null
+                        ? v.createdDate().atOffset(ZoneOffset.UTC).format(
+                        DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm")) : "", null);
             }
             for (int i = 0; i < headers.length; i++) {
                 sheet.autoSizeColumn(i);
