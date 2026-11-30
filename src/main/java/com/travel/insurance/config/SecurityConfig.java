@@ -55,10 +55,14 @@ public class SecurityConfig {
                     auth.requestMatchers(HttpMethod.POST, "/api/v1/service-providers").denyAll();
                     // CONTACT_CENTER may list service providers (paged) — must come BEFORE the broader service-providers rule.
                     auth.requestMatchers(HttpMethod.GET, "/api/v1/service-providers")
-                            .hasAnyRole("ADMIN", "PROVIDER_USER", "CONTACT_CENTER");
+                            .hasAnyRole("ADMIN", "PROVIDER_USER", "CONTACT_CENTER", "VISITOR");
                     // Visitors on the mobile app only need /nearby — must come BEFORE the broader
                     // service-providers rule, which keeps the rest of the CRUD surface ADMIN/PROVIDER_USER-only.
                     auth.requestMatchers(HttpMethod.GET, "/api/v1/service-providers/nearby")
+                            .hasAnyRole("ADMIN", "PROVIDER_USER", "VISITOR");
+                    // A visitor may also open a single provider; this must come AFTER /nearby (same single-segment
+                    // pattern) and BEFORE the broader rule below. Edit/delete stay ADMIN/PROVIDER_USER-only.
+                    auth.requestMatchers(HttpMethod.GET, "/api/v1/service-providers/*")
                             .hasAnyRole("ADMIN", "PROVIDER_USER", "VISITOR");
                     auth.requestMatchers("/api/v1/service-providers/**").hasAnyRole("ADMIN", "PROVIDER_USER");
                     auth.requestMatchers(HttpMethod.POST, "/api/v1/icd11-codes/**").hasRole("ADMIN");
