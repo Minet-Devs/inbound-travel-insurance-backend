@@ -13,6 +13,12 @@ import com.travel.insurance.common.domain.VisitType;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.travel.insurance.auth.JwtTokenProvider;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDecisionRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationItemDecisionRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationItemRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationListSummary;
+import com.travel.insurance.preauthorization.dto.PreauthorizationSearchCriteria;
+import org.mockito.ArgumentCaptor;
 import com.travel.insurance.preauthorization.dto.PreauthorizationRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationUpdateRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationResponse;
@@ -27,12 +33,21 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -73,7 +88,7 @@ class PreauthorizationControllerTest {
                 serviceProviderId, "Aga Khan Hospital", null, null,
                 new BigDecimal("500.00"), null, "X-ray", null, status,
                 Instant.now(), Instant.now(), null, null, List.of(), false, VisitType.OUTPATIENT, null, null,
-                new BigDecimal("0.007752"), new BigDecimal("3.88"));
+                new BigDecimal("0.007752"), new BigDecimal("3.88"), List.of());
     }
 
     @Test
@@ -235,14 +250,119 @@ class PreauthorizationControllerTest {
 
     @Test
     @WithMockUser(roles = "ADMIN")
-    void listFiltersByInsurerId() throws Exception {
+    void listBindsFilterParamsIntoSearchCriteria() throws Exception {
         UUID insurerId = UUID.randomUUID();
-        when(preauthorizationService.list(eq(insurerId), any()))
+        UUID providerA = UUID.randomUUID();
+        UUID providerB = UUID.randomUUID();
+        when(preauthorizationService.search(any(PreauthorizationSearchCriteria.class), any()))
                 .thenReturn(new PageImpl<>(List.of(sampleResponse(PreauthorizationStatus.PENDING))));
 
-        mockMvc.perform(get("/api/v1/preauthorizations").param("insurerId", insurerId.toString()))
+        mockMvc.perform(get("/api/v1/preauthorizations")
+                        .param("insurerId", insurerId.toString())
+                        .param("status", "INCOMPLETE")
+                        .param("q", "A1234567")
+                        .param("dateFrom", "2026-11-01")
+                        .param("dateTo", "2026-11-30")
+                        .param("serviceProviderIds", providerA + "," + providerB))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(preauthorizationId.toString()));
+
+        ArgumentCaptor<PreauthorizationSearchCriteria> criteria =
+                ArgumentCaptor.forClass(PreauthorizationSearchCriteria.class);
+        verify(preauthorizationService).search(criteria.capture(), any());
+        assertThat(criteria.getValue().insurerId()).isEqualTo(insurerId);
+        assertThat(criteria.getValue().status()).isEqualTo(PreauthorizationStatus.INCOMPLETE);
+        assertThat(criteria.getValue().q()).isEqualTo("A1234567");
+        assertThat(criteria.getValue().dateFrom()).isEqualTo(LocalDate.of(2026, 11, 1));
+        assertThat(criteria.getValue().dateTo()).isEqualTo(LocalDate.of(2026, 11, 30));
+        assertThat(criteria.getValue().serviceProviderIds()).containsExactly(providerA, providerB);
+    }
+
+    @Test
+    @WithMockUser(roles = "INSURER_USER")
+    void summaryReturnsCountsByStatus() throws Exception {
+        Map<PreauthorizationStatus, Long> counts = new EnumMap<>(PreauthorizationStatus.class);
+        for (PreauthorizationStatus status : PreauthorizationStatus.values()) {
+            counts.put(status, 0L);
+        }
+        counts.put(PreauthorizationStatus.INCOMPLETE, 3L);
+        when(preauthorizationService.summary(any(PreauthorizationSearchCriteria.class)))
+                .thenReturn(new PreauthorizationListSummary(3, counts, new BigDecimal("900.00"), BigDecimal.ZERO));
+
+        mockMvc.perform(get("/api/v1/preauthorizations/summary").param("dateFrom", "2026-11-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(3))
+                .andExpect(jsonPath("$.countsByStatus.INCOMPLETE").value(3))
+                .andExpect(jsonPath("$.totalRequestedAmount").value(900.00));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void exportCsvReturnsAttachment() throws Exception {
+        when(preauthorizationService.listForExport(any(PreauthorizationSearchCriteria.class)))
+                .thenReturn(List.of(sampleResponse(PreauthorizationStatus.APPROVED)));
+
+        mockMvc.perform(get("/api/v1/preauthorizations/export/csv").param("status", "APPROVED"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Disposition", containsString("preauthorizations.csv")))
+                .andExpect(content().contentTypeCompatibleWith("text/csv"))
+                .andExpect(content().string(containsString("Aga Khan Hospital")))
+                .andExpect(content().string(containsString("APPROVED")));
+    }
+
+    @Test
+    @WithMockUser(roles = "PROVIDER_USER")
+    void submitEnhancementReturnsCreated() throws Exception {
+        when(preauthorizationService.submitEnhancement(eq(preauthorizationId),
+                any(PreauthorizationEnhancementRequest.class)))
+                .thenReturn(sampleResponse(PreauthorizationStatus.PENDING));
+        PreauthorizationEnhancementRequest request = new PreauthorizationEnhancementRequest(null, List.of(
+                new PreauthorizationItemRequest("Physiotherapy", BigDecimal.ONE, new BigDecimal("200.00"),
+                        new BigDecimal("200.00"), null)));
+
+        mockMvc.perform(post("/api/v1/preauthorizations/{id}/enhancements", preauthorizationId)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING"));
+    }
+
+    @Test
+    @WithMockUser(roles = "PROVIDER_USER")
+    void submitEnhancementRequiresAtLeastOneServiceLine() throws Exception {
+        mockMvc.perform(post("/api/v1/preauthorizations/{id}/enhancements", preauthorizationId)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new PreauthorizationEnhancementRequest(null, List.of()))))
+                .andExpect(status().isBadRequest());
+        verify(preauthorizationService, never()).submitEnhancement(any(), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "INSURER_USER")
+    void decideAcceptsPerLineDecisions() throws Exception {
+        UUID itemId = UUID.randomUUID();
+        when(preauthorizationService.decide(eq(preauthorizationId), any(PreauthorizationDecisionRequest.class)))
+                .thenReturn(sampleResponse(PreauthorizationStatus.INCOMPLETE));
+        PreauthorizationDecisionRequest request = new PreauthorizationDecisionRequest(
+                PreauthorizationStatus.INCOMPLETE, null, "send discharge summary",
+                List.of(new PreauthorizationItemDecisionRequest(itemId, PreauthorizationItemDecision.APPROVED,
+                        new BigDecimal("100.00"), null)));
+
+        mockMvc.perform(post("/api/v1/preauthorizations/{id}/decision", preauthorizationId)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("INCOMPLETE"));
+
+        ArgumentCaptor<PreauthorizationDecisionRequest> sent =
+                ArgumentCaptor.forClass(PreauthorizationDecisionRequest.class);
+        verify(preauthorizationService).decide(eq(preauthorizationId), sent.capture());
+        assertThat(sent.getValue().items()).singleElement()
+                .satisfies(line -> assertThat(line.itemId()).isEqualTo(itemId));
     }
 
     @Test

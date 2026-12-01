@@ -1244,7 +1244,7 @@ class ClaimServiceImplTest {
                 diagnosisId1, "B54", "Malaria", benefitId, "Inpatient", serviceProviderId, "City Hospital",
                 medicalServiceId, "Ward admission", new BigDecimal("60000.00"), new BigDecimal("50000.00"),
                 "Admission for malaria", null, status, Instant.now(), Instant.now(), null, null,
-                items, converted, VisitType.INPATIENT, null, null, null, null);
+                items, converted, VisitType.INPATIENT, null, null, null, null, List.of());
     }
 
     private final UUID preauthId = UUID.randomUUID();
@@ -1563,9 +1563,22 @@ class ClaimServiceImplTest {
         assertThatThrownBy(() -> claimService.createFromPreauthorization(
                 preauthId, convertRequest("INV-79", invoiceLine(null, "100.00"))))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Only approved");
+                .hasMessageContaining("Only APPROVED or PARTIALLY_APPROVED");
         verify(claimRepository, never()).save(any());
         verify(invoiceService, never()).create(any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = PreauthorizationStatus.class,
+            names = {"INCOMPLETE", "REJECTED", "EXPIRED"})
+    void createFromPreauthorizationRejectsPreauthThatIsNotApproved(PreauthorizationStatus status) {
+        when(preauthorizationService.getById(preauthId)).thenReturn(preauthResponse(status, false, List.of()));
+
+        assertThatThrownBy(() -> claimService.createFromPreauthorization(
+                preauthId, convertRequest("INV-80", invoiceLine(null, "100.00"))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(status.name());
+        verify(claimRepository, never()).save(any());
     }
 
     @Test
