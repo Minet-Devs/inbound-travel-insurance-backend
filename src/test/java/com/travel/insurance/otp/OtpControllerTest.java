@@ -93,7 +93,7 @@ class OtpControllerTest {
     void listReturnsPagedOtps() throws Exception {
         Instant created = Instant.parse("2026-12-01T10:00:00Z");
         OtpListItemResponse item = new OtpListItemResponse(
-                "P1234567", "Jane Doe", "City Hospital", "123456", created, created.plusSeconds(600));
+                "P1234567", "Jane Doe", "jane@example.com", "City Hospital", "123456", created, created.plusSeconds(600));
         when(otpService.list(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(item), PageRequest.of(0, 20), 1));
 
@@ -101,6 +101,7 @@ class OtpControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].passportNumber").value("P1234567"))
                 .andExpect(jsonPath("$.content[0].visitorName").value("Jane Doe"))
+                .andExpect(jsonPath("$.content[0].email").value("jane@example.com"))
                 .andExpect(jsonPath("$.content[0].serviceProviderName").value("City Hospital"))
                 .andExpect(jsonPath("$.content[0].otp").value("123456"))
                 .andExpect(jsonPath("$.content[0].createdTime").exists())

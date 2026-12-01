@@ -88,6 +88,7 @@ public class OtpServiceImpl implements OtpService {
             return new OtpListItemResponse(
                     visitor == null ? null : visitor.passportNumber(),
                     visitor == null ? null : visitor.fullName(),
+                    o.getEmail(),
                     providers.get(o.getServiceProviderId()),
                     o.getOtp(),
                     o.getCreatedDate(),

@@ -2116,12 +2116,14 @@ endpoints:
   A supplied `visitorId` is validated (`404` if unknown) and stored on the OTP.
 - `GET /api/v1/otps` — paged list (`page`, `size`; default `Pageable`) of **all**
   OTPs, newest first (`created_date desc`; any `sort` param is ignored). Each item
-  (`OtpListItemResponse`): `passportNumber`, `visitorName`, `serviceProviderName`,
+  (`OtpListItemResponse`): `passportNumber`, `visitorName`, `email`, `serviceProviderName`,
   `otp`, `createdTime`, `expiryTime`. Includes used/superseded (soft-deleted) OTPs
   via a native query that bypasses `@SQLRestriction`. `passportNumber`/`visitorName`
   are `null` for OTPs without a `visitorId` (sent before it was tracked). Names are
   resolved through `VisitorService.identitiesByIds` and
-  `ServiceProviderService.namesByIds`.
+  `ServiceProviderService.namesByIds`. **Restricted to `ADMIN` and
+  `CONTACT_CENTER`** (`SecurityConfig`; other roles get `403`) because it
+  exposes plaintext codes. `send`/`verify` access is unchanged.
 - `POST /api/v1/otps/verify` (`VerifyOtpRequest`: `email`, `serviceProviderId`,
   `otp`) — checks the code. Returns `200 OK` on success.
 
