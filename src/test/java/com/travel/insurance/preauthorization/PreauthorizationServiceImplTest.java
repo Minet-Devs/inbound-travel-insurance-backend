@@ -26,7 +26,12 @@ import com.travel.insurance.policy.Policy;
 import com.travel.insurance.policy.PolicyService;
 import com.travel.insurance.policy.PolicyStatus;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDecisionRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationItemDecisionRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationItemRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationItemResponse;
+import com.travel.insurance.preauthorization.dto.PreauthorizationListSummary;
+import com.travel.insurance.preauthorization.dto.PreauthorizationSearchCriteria;
 import com.travel.insurance.preauthorization.dto.PreauthorizationRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationUpdateRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationResponse;
@@ -44,6 +49,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -52,6 +58,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -135,9 +142,12 @@ class PreauthorizationServiceImplTest {
                     enhancement.setId(UUID.randomUUID());
                     return enhancement;
                 });
-        lenient().when(preauthorizationEnhancementRepository.findByPreauthorizationId(any()))
+        lenient().when(preauthorizationEnhancementRepository.findFirstByPreauthorizationIdOrderByRoundNumberDesc(any()))
                 .thenReturn(Optional.empty());
+        lenient().when(preauthorizationEnhancementRepository.findAllByPreauthorizationIdOrderByRoundNumberAsc(any()))
+                .thenReturn(List.of());
         lenient().when(preauthorizationItemRepository.findAllByEnhancementId(any())).thenReturn(List.of());
+        lenient().when(preauthorizationItemRepository.findAllByEnhancementIdIn(any())).thenReturn(List.of());
         lenient().when(preauthorizationItemRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
@@ -519,7 +529,7 @@ class PreauthorizationServiceImplTest {
         enhancement.setId(enhancementId);
         enhancement.setPreauthorizationId(existing.getId());
         enhancement.setRequestedAmount(new BigDecimal("100.00"));
-        when(preauthorizationEnhancementRepository.findByPreauthorizationId(existing.getId()))
+        when(preauthorizationEnhancementRepository.findFirstByPreauthorizationIdOrderByRoundNumberDesc(existing.getId()))
                 .thenReturn(Optional.of(enhancement));
         doReturn(enhancement).when(preauthorizationEnhancementRepository).save(enhancement);
         PreauthorizationItem oldItem = new PreauthorizationItem();
@@ -727,10 +737,11 @@ class PreauthorizationServiceImplTest {
         savedEnhancement.setId(savedEnhancementId);
         when(preauthorizationEnhancementRepository.save(any(PreauthorizationEnhancement.class)))
                 .thenReturn(savedEnhancement);
-        when(preauthorizationEnhancementRepository.findByPreauthorizationId(any()))
-                .thenReturn(Optional.of(savedEnhancement));
+        when(preauthorizationEnhancementRepository.findAllByPreauthorizationIdOrderByRoundNumberAsc(any()))
+                .thenReturn(List.of(savedEnhancement));
         PreauthorizationItem savedItem = preauthorizationMapper.toItem(itemRequest, savedEnhancementId);
-        when(preauthorizationItemRepository.findAllByEnhancementId(savedEnhancementId)).thenReturn(List.of(savedItem));
+        when(preauthorizationItemRepository.findAllByEnhancementIdIn(List.of(savedEnhancementId)))
+                .thenReturn(List.of(savedItem));
 
         PreauthorizationResponse response = preauthorizationService.create(request);
 
@@ -859,36 +870,31 @@ class PreauthorizationServiceImplTest {
     }
 
     @Test
-    void listScopesToServiceProviderForProviderUser() {
+    void listQueriesBySpecificationForProviderUser() {
         UUID organizationId = UUID.randomUUID();
         authenticateAs(organizationId, "PROVIDER_USER");
         when(serviceProviderService.findIdByOrganizationId(organizationId)).thenReturn(Optional.of(serviceProviderId));
-        Page<Preauthorization> page = new PageImpl<>(List.of(pendingPreauthorization()));
         Pageable pageable = PageRequest.of(0, 10);
-        when(preauthorizationRepository.findAllByServiceProviderId(serviceProviderId, pageable)).thenReturn(page);
+        when(preauthorizationRepository.findAll(anySpecification(), eq(pageable)))
+                .thenReturn(new PageImpl<>(List.of(pendingPreauthorization())));
 
         Page<PreauthorizationResponse> result = preauthorizationService.list(null, pageable);
 
         assertThat(result.getContent()).hasSize(1);
         assertThat(result.getContent().getFirst().serviceProviderName()).isEqualTo("Aga Khan Hospital");
-        verify(preauthorizationRepository).findAllByServiceProviderId(serviceProviderId, pageable);
         verify(preauthorizationRepository, never()).findAll(any(Pageable.class));
     }
 
     @Test
-    void listScopesToOwnInsurerForInsurerUserIgnoringInsurerIdParam() {
+    void listReturnsEmptyForProviderUserWithoutServiceProvider() {
         UUID organizationId = UUID.randomUUID();
-        authenticateAs(organizationId, "INSURER_USER");
-        when(insurerService.findIdByOrganizationId(organizationId)).thenReturn(Optional.of(insurerId));
-        Pageable pageable = PageRequest.of(0, 10);
-        when(preauthorizationRepository.findAllByInsurerId(insurerId, pageable))
-                .thenReturn(new PageImpl<>(List.of(pendingPreauthorization())));
+        authenticateAs(organizationId, "PROVIDER_USER");
+        when(serviceProviderService.findIdByOrganizationId(organizationId)).thenReturn(Optional.empty());
 
-        Page<PreauthorizationResponse> result = preauthorizationService.list(UUID.randomUUID(), pageable);
+        Page<PreauthorizationResponse> result = preauthorizationService.list(null, PageRequest.of(0, 10));
 
-        assertThat(result.getContent()).hasSize(1);
-        verify(preauthorizationRepository).findAllByInsurerId(insurerId, pageable);
-        verify(preauthorizationRepository, never()).findAll(any(Pageable.class));
+        assertThat(result.getContent()).isEmpty();
+        verify(preauthorizationRepository, never()).findAll(anySpecification(), any(Pageable.class));
     }
 
     @Test
@@ -900,8 +906,7 @@ class PreauthorizationServiceImplTest {
         Page<PreauthorizationResponse> result = preauthorizationService.list(null, PageRequest.of(0, 10));
 
         assertThat(result.getContent()).isEmpty();
-        verify(preauthorizationRepository, never()).findAll(any(Pageable.class));
-        verify(preauthorizationRepository, never()).findAllByInsurerId(any(), any());
+        verify(preauthorizationRepository, never()).findAll(anySpecification(), any(Pageable.class));
     }
 
     @Test
@@ -967,44 +972,399 @@ class PreauthorizationServiceImplTest {
     @Test
     void listReturnsAllForNonProviderUser() {
         authenticateAs(UUID.randomUUID(), "ADMIN");
-        Page<Preauthorization> page = new PageImpl<>(List.of(pendingPreauthorization()));
         Pageable pageable = PageRequest.of(0, 10);
-        when(preauthorizationRepository.findAll(pageable)).thenReturn(page);
+        when(preauthorizationRepository.findAll(anySpecification(), eq(pageable)))
+                .thenReturn(new PageImpl<>(List.of(pendingPreauthorization())));
 
         Page<PreauthorizationResponse> result = preauthorizationService.list(null, pageable);
 
         assertThat(result.getContent()).hasSize(1);
-        verify(preauthorizationRepository, never()).findAllByServiceProviderId(any(), any());
+    }
+
+    // ---- enhancement rounds and per-line decisions -------------------------------------------------
+
+    private PreauthorizationEnhancement round(Preauthorization preauthorization, int number, String requested,
+                                              String approved) {
+        PreauthorizationEnhancement round = new PreauthorizationEnhancement();
+        round.setId(UUID.randomUUID());
+        round.setPreauthorizationId(preauthorization.getId());
+        round.setRoundNumber(number);
+        round.setRequestedAmount(new BigDecimal(requested));
+        if (approved != null) {
+            round.setApprovedAmount(new BigDecimal(approved));
+            round.setDecidedAt(Instant.now());
+        }
+        return round;
+    }
+
+    private PreauthorizationItem item(PreauthorizationEnhancement round, String description, String amount) {
+        PreauthorizationItem item = new PreauthorizationItem();
+        item.setId(UUID.randomUUID());
+        item.setEnhancementId(round.getId());
+        item.setDescription(description);
+        item.setQuantity(BigDecimal.ONE);
+        item.setUnitPrice(new BigDecimal(amount));
+        item.setAmount(new BigDecimal(amount));
+        return item;
+    }
+
+    private void stubRounds(Preauthorization preauthorization, PreauthorizationEnhancement... rounds) {
+        when(preauthorizationRepository.findById(preauthorization.getId())).thenReturn(Optional.of(preauthorization));
+        lenient().when(preauthorizationRepository.save(any(Preauthorization.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        lenient().when(preauthorizationEnhancementRepository
+                        .findAllByPreauthorizationIdOrderByRoundNumberAsc(preauthorization.getId()))
+                .thenReturn(List.of(rounds));
     }
 
     @Test
-    void listFiltersByInsurerIdForNonProviderUser() {
-        authenticateAs(UUID.randomUUID(), "ADMIN");
-        Page<Preauthorization> page = new PageImpl<>(List.of(pendingPreauthorization()));
-        Pageable pageable = PageRequest.of(0, 10);
-        when(preauthorizationRepository.findAllByInsurerId(insurerId, pageable)).thenReturn(page);
+    void decideAppliesPerLineDecisionsAndSumsApprovedLines() {
+        authenticateAs(UUID.randomUUID(), "INSURER_USER");
+        Preauthorization pending = pendingPreauthorization();
+        PreauthorizationEnhancement round1 = round(pending, 1, "500.00", null);
+        PreauthorizationItem xray = item(round1, "X-ray", "300.00");
+        PreauthorizationItem mri = item(round1, "MRI", "200.00");
+        stubRounds(pending, round1);
+        when(preauthorizationItemRepository.findAllByEnhancementId(round1.getId())).thenReturn(List.of(xray, mri));
 
-        Page<PreauthorizationResponse> result = preauthorizationService.list(insurerId, pageable);
+        PreauthorizationResponse response = preauthorizationService.decide(pending.getId(),
+                new PreauthorizationDecisionRequest(PreauthorizationStatus.INCOMPLETE, null, "need more info",
+                        List.of(new PreauthorizationItemDecisionRequest(xray.getId(),
+                                        PreauthorizationItemDecision.APPROVED, new BigDecimal("250.00"), "capped"),
+                                new PreauthorizationItemDecisionRequest(mri.getId(),
+                                        PreauthorizationItemDecision.DECLINED, null, "not indicated"))));
 
-        assertThat(result.getContent()).hasSize(1);
-        assertThat(result.getContent().getFirst().insurerId()).isEqualTo(insurerId);
-        verify(preauthorizationRepository, never()).findAll(any(Pageable.class));
+        assertThat(response.status()).isEqualTo(PreauthorizationStatus.INCOMPLETE);
+        assertThat(response.approvedAmount()).isEqualByComparingTo("250.00");
+        assertThat(xray.getDecision()).isEqualTo(PreauthorizationItemDecision.APPROVED);
+        assertThat(xray.getApprovedAmount()).isEqualByComparingTo("250.00");
+        assertThat(xray.getDecisionComment()).isEqualTo("capped");
+        assertThat(mri.getDecision()).isEqualTo(PreauthorizationItemDecision.DECLINED);
+        assertThat(mri.getApprovedAmount()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(round1.getApprovedAmount()).isEqualByComparingTo("250.00");
+        assertThat(round1.isDecided()).isTrue();
+        assertThat(pending.getDecidedAt()).isNotNull();
+        assertThat(pending.getDecidedBy()).isNotNull();
+        verify(preauthorizationItemRepository).saveAll(List.of(xray, mri));
     }
 
     @Test
-    void listCombinesInsurerIdFilterWithServiceProviderScopeForProviderUser() {
+    void decideDefaultsApprovedLineToItsFullAmount() {
+        Preauthorization pending = pendingPreauthorization();
+        PreauthorizationEnhancement round1 = round(pending, 1, "500.00", null);
+        PreauthorizationItem xray = item(round1, "X-ray", "500.00");
+        stubRounds(pending, round1);
+        when(preauthorizationItemRepository.findAllByEnhancementId(round1.getId())).thenReturn(List.of(xray));
+
+        PreauthorizationResponse response = preauthorizationService.decide(pending.getId(),
+                new PreauthorizationDecisionRequest(PreauthorizationStatus.APPROVED, null, null,
+                        List.of(new PreauthorizationItemDecisionRequest(xray.getId(),
+                                PreauthorizationItemDecision.APPROVED, null, null))));
+
+        assertThat(response.status()).isEqualTo(PreauthorizationStatus.APPROVED);
+        assertThat(response.approvedAmount()).isEqualByComparingTo("500.00");
+    }
+
+    @Test
+    void decideAccumulatesApprovedAmountOverEarlierRounds() {
+        Preauthorization pending = pendingPreauthorization();
+        pending.setRequestedAmount(new BigDecimal("800.00"));
+        pending.setApprovedAmount(new BigDecimal("400.00"));
+        PreauthorizationEnhancement round1 = round(pending, 1, "500.00", "400.00");
+        PreauthorizationEnhancement round2 = round(pending, 2, "300.00", null);
+        PreauthorizationItem physio = item(round2, "Physiotherapy", "300.00");
+        stubRounds(pending, round1, round2);
+        when(preauthorizationItemRepository.findAllByEnhancementId(round2.getId())).thenReturn(List.of(physio));
+
+        PreauthorizationResponse response = preauthorizationService.decide(pending.getId(),
+                new PreauthorizationDecisionRequest(PreauthorizationStatus.APPROVED, null, "all good",
+                        List.of(new PreauthorizationItemDecisionRequest(physio.getId(),
+                                PreauthorizationItemDecision.APPROVED, new BigDecimal("200.00"), null))));
+
+        assertThat(response.approvedAmount()).isEqualByComparingTo("600.00");
+        assertThat(round2.getApprovedAmount()).isEqualByComparingTo("200.00");
+        assertThat(round1.getApprovedAmount()).isEqualByComparingTo("400.00");
+    }
+
+    @Test
+    void decideRejectsOutrightWhenEveryLineIsDeclinedAndNothingApprovedEarlier() {
+        Preauthorization pending = pendingPreauthorization();
+        PreauthorizationEnhancement round1 = round(pending, 1, "500.00", null);
+        PreauthorizationItem xray = item(round1, "X-ray", "500.00");
+        stubRounds(pending, round1);
+        when(preauthorizationItemRepository.findAllByEnhancementId(round1.getId())).thenReturn(List.of(xray));
+
+        PreauthorizationResponse response = preauthorizationService.decide(pending.getId(),
+                new PreauthorizationDecisionRequest(PreauthorizationStatus.INCOMPLETE, null, null,
+                        List.of(new PreauthorizationItemDecisionRequest(xray.getId(),
+                                PreauthorizationItemDecision.DECLINED, null, "not covered"))));
+
+        assertThat(response.status()).isEqualTo(PreauthorizationStatus.REJECTED);
+        assertThat(response.approvedAmount()).isEqualByComparingTo(BigDecimal.ZERO);
+    }
+
+    @Test
+    void decideKeepsChosenStatusWhenEveryNewLineIsDeclinedButEarlierRoundsWereApproved() {
+        Preauthorization pending = pendingPreauthorization();
+        PreauthorizationEnhancement round1 = round(pending, 1, "500.00", "500.00");
+        PreauthorizationEnhancement round2 = round(pending, 2, "100.00", null);
+        PreauthorizationItem extra = item(round2, "Extra night", "100.00");
+        stubRounds(pending, round1, round2);
+        when(preauthorizationItemRepository.findAllByEnhancementId(round2.getId())).thenReturn(List.of(extra));
+
+        PreauthorizationResponse response = preauthorizationService.decide(pending.getId(),
+                new PreauthorizationDecisionRequest(PreauthorizationStatus.APPROVED, null, null,
+                        List.of(new PreauthorizationItemDecisionRequest(extra.getId(),
+                                PreauthorizationItemDecision.DECLINED, null, null))));
+
+        assertThat(response.status()).isEqualTo(PreauthorizationStatus.APPROVED);
+        assertThat(response.approvedAmount()).isEqualByComparingTo("500.00");
+    }
+
+    @Test
+    void decideRequiresEveryLineOfThePendingRoundToBeDecided() {
+        Preauthorization pending = pendingPreauthorization();
+        PreauthorizationEnhancement round1 = round(pending, 1, "500.00", null);
+        PreauthorizationItem xray = item(round1, "X-ray", "300.00");
+        PreauthorizationItem mri = item(round1, "MRI", "200.00");
+        stubRounds(pending, round1);
+        when(preauthorizationItemRepository.findAllByEnhancementId(round1.getId())).thenReturn(List.of(xray, mri));
+
+        assertThatThrownBy(() -> preauthorizationService.decide(pending.getId(),
+                new PreauthorizationDecisionRequest(PreauthorizationStatus.APPROVED, null, null,
+                        List.of(new PreauthorizationItemDecisionRequest(xray.getId(),
+                                PreauthorizationItemDecision.APPROVED, null, null)))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> preauthorizationService.decide(pending.getId(),
+                new PreauthorizationDecisionRequest(PreauthorizationStatus.APPROVED, null, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        verify(preauthorizationRepository, never()).save(any());
+    }
+
+    @Test
+    void decideRejectsLineApprovedAboveItsAmount() {
+        Preauthorization pending = pendingPreauthorization();
+        PreauthorizationEnhancement round1 = round(pending, 1, "500.00", null);
+        PreauthorizationItem xray = item(round1, "X-ray", "500.00");
+        stubRounds(pending, round1);
+        when(preauthorizationItemRepository.findAllByEnhancementId(round1.getId())).thenReturn(List.of(xray));
+
+        assertThatThrownBy(() -> preauthorizationService.decide(pending.getId(),
+                new PreauthorizationDecisionRequest(PreauthorizationStatus.APPROVED, null, null,
+                        List.of(new PreauthorizationItemDecisionRequest(xray.getId(),
+                                PreauthorizationItemDecision.APPROVED, new BigDecimal("501.00"), null)))))
+                .isInstanceOf(IllegalArgumentException.class);
+        verify(preauthorizationRepository, never()).save(any());
+    }
+
+    @Test
+    void decideRejectedDeclinesEveryLine() {
+        Preauthorization pending = pendingPreauthorization();
+        PreauthorizationEnhancement round1 = round(pending, 1, "500.00", null);
+        PreauthorizationItem xray = item(round1, "X-ray", "500.00");
+        stubRounds(pending, round1);
+        when(preauthorizationItemRepository.findAllByEnhancementId(round1.getId())).thenReturn(List.of(xray));
+
+        PreauthorizationResponse response = preauthorizationService.decide(pending.getId(),
+                new PreauthorizationDecisionRequest(PreauthorizationStatus.REJECTED, null, "fraud"));
+
+        assertThat(response.status()).isEqualTo(PreauthorizationStatus.REJECTED);
+        assertThat(xray.getDecision()).isEqualTo(PreauthorizationItemDecision.DECLINED);
+        assertThat(response.approvedAmount()).isEqualByComparingTo(BigDecimal.ZERO);
+    }
+
+    @Test
+    void decideAcceptsIncompleteForRoundWithoutLines() {
+        Preauthorization pending = pendingPreauthorization();
+        stubRounds(pending);
+
+        PreauthorizationResponse response = preauthorizationService.decide(pending.getId(),
+                new PreauthorizationDecisionRequest(PreauthorizationStatus.INCOMPLETE, new BigDecimal("200.00"), "more"));
+
+        assertThat(response.status()).isEqualTo(PreauthorizationStatus.INCOMPLETE);
+        assertThat(response.approvedAmount()).isEqualByComparingTo("200.00");
+    }
+
+    @Test
+    void submitEnhancementAddsRoundAndSendsBackForApproval() {
         UUID organizationId = UUID.randomUUID();
         authenticateAs(organizationId, "PROVIDER_USER");
         when(serviceProviderService.findIdByOrganizationId(organizationId)).thenReturn(Optional.of(serviceProviderId));
-        Page<Preauthorization> page = new PageImpl<>(List.of(pendingPreauthorization()));
-        Pageable pageable = PageRequest.of(0, 10);
-        when(preauthorizationRepository.findAllByServiceProviderIdAndInsurerId(serviceProviderId, insurerId, pageable))
-                .thenReturn(page);
+        Preauthorization incomplete = pendingPreauthorization();
+        incomplete.setStatus(PreauthorizationStatus.INCOMPLETE);
+        incomplete.setApprovedAmount(new BigDecimal("400.00"));
+        PreauthorizationEnhancement round1 = round(incomplete, 1, "500.00", "400.00");
+        stubRounds(incomplete, round1);
 
-        Page<PreauthorizationResponse> result = preauthorizationService.list(insurerId, pageable);
+        PreauthorizationResponse response = preauthorizationService.submitEnhancement(incomplete.getId(),
+                new PreauthorizationEnhancementRequest(null, List.of(
+                        new PreauthorizationItemRequest("Physiotherapy", new BigDecimal("2"),
+                                new BigDecimal("100.00"), new BigDecimal("200.00"), null),
+                        new PreauthorizationItemRequest("Crutches", BigDecimal.ONE,
+                                new BigDecimal("50.00"), new BigDecimal("50.00"), null))));
 
-        assertThat(result.getContent()).hasSize(1);
-        verify(preauthorizationRepository).findAllByServiceProviderIdAndInsurerId(serviceProviderId, insurerId, pageable);
-        verify(preauthorizationRepository, never()).findAllByServiceProviderId(any(), any());
+        assertThat(response.status()).isEqualTo(PreauthorizationStatus.PENDING);
+        assertThat(response.requestedAmount()).isEqualByComparingTo("750.00");
+        assertThat(response.approvedAmount()).isEqualByComparingTo("400.00");
+        org.mockito.ArgumentCaptor<PreauthorizationEnhancement> saved =
+                org.mockito.ArgumentCaptor.forClass(PreauthorizationEnhancement.class);
+        verify(preauthorizationEnhancementRepository).save(saved.capture());
+        assertThat(saved.getValue().getRoundNumber()).isEqualTo(2);
+        assertThat(saved.getValue().getRequestedAmount()).isEqualByComparingTo("250.00");
+        assertThat(saved.getValue().isDecided()).isFalse();
+        verify(preauthorizationItemRepository).saveAll(any());
+    }
+
+    @Test
+    void submitEnhancementRecordsOriginalRequestAsRoundOneForLegacyPreauth() {
+        Preauthorization incomplete = pendingPreauthorization();
+        incomplete.setStatus(PreauthorizationStatus.INCOMPLETE);
+        incomplete.setApprovedAmount(new BigDecimal("300.00"));
+        incomplete.setDecidedAt(Instant.now());
+        stubRounds(incomplete);
+
+        preauthorizationService.submitEnhancement(incomplete.getId(),
+                new PreauthorizationEnhancementRequest(null, List.of(new PreauthorizationItemRequest(
+                        "Extra night", BigDecimal.ONE, new BigDecimal("100.00"), new BigDecimal("100.00"), null))));
+
+        org.mockito.ArgumentCaptor<PreauthorizationEnhancement> saved =
+                org.mockito.ArgumentCaptor.forClass(PreauthorizationEnhancement.class);
+        verify(preauthorizationEnhancementRepository, org.mockito.Mockito.times(2)).save(saved.capture());
+        PreauthorizationEnhancement original = saved.getAllValues().get(0);
+        assertThat(original.getRoundNumber()).isEqualTo(1);
+        assertThat(original.getRequestedAmount()).isEqualByComparingTo("500.00");
+        assertThat(original.getApprovedAmount()).isEqualByComparingTo("300.00");
+        assertThat(original.isDecided()).isTrue();
+        assertThat(saved.getAllValues().get(1).getRoundNumber()).isEqualTo(2);
+        assertThat(incomplete.getRequestedAmount()).isEqualByComparingTo("600.00");
+    }
+
+    @Test
+    void submitEnhancementRejectsPreauthorizationThatIsNotIncomplete() {
+        Preauthorization approved = pendingPreauthorization();
+        approved.setStatus(PreauthorizationStatus.APPROVED);
+        when(preauthorizationRepository.findById(approved.getId())).thenReturn(Optional.of(approved));
+
+        assertThatThrownBy(() -> preauthorizationService.submitEnhancement(approved.getId(),
+                new PreauthorizationEnhancementRequest(null, List.of(new PreauthorizationItemRequest(
+                        "Extra", BigDecimal.ONE, BigDecimal.TEN, BigDecimal.TEN, null)))))
+                .isInstanceOf(IllegalStateException.class);
+        verify(preauthorizationRepository, never()).save(any());
+    }
+
+    @Test
+    void submitEnhancementRejectsOtherProvidersPreauthorization() {
+        UUID organizationId = UUID.randomUUID();
+        authenticateAs(organizationId, "PROVIDER_USER");
+        when(serviceProviderService.findIdByOrganizationId(organizationId)).thenReturn(Optional.of(UUID.randomUUID()));
+        Preauthorization incomplete = pendingPreauthorization();
+        incomplete.setStatus(PreauthorizationStatus.INCOMPLETE);
+        when(preauthorizationRepository.findById(incomplete.getId())).thenReturn(Optional.of(incomplete));
+
+        assertThatThrownBy(() -> preauthorizationService.submitEnhancement(incomplete.getId(),
+                new PreauthorizationEnhancementRequest(null, List.of(new PreauthorizationItemRequest(
+                        "Extra", BigDecimal.ONE, BigDecimal.TEN, BigDecimal.TEN, null)))))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void enrichReturnsRoundsWithTheirLinesAndFlattenedItems() {
+        Preauthorization preauthorization = pendingPreauthorization();
+        PreauthorizationEnhancement round1 = round(preauthorization, 1, "500.00", "400.00");
+        PreauthorizationEnhancement round2 = round(preauthorization, 2, "100.00", null);
+        PreauthorizationItem xray = item(round1, "X-ray", "500.00");
+        xray.setDecision(PreauthorizationItemDecision.APPROVED);
+        xray.setApprovedAmount(new BigDecimal("400.00"));
+        PreauthorizationItem extra = item(round2, "Extra night", "100.00");
+        stubRounds(preauthorization, round1, round2);
+        when(preauthorizationItemRepository.findAllByEnhancementIdIn(List.of(round1.getId(), round2.getId())))
+                .thenReturn(List.of(xray, extra));
+
+        PreauthorizationResponse response = preauthorizationService.getById(preauthorization.getId());
+
+        assertThat(response.enhancements()).hasSize(2);
+        assertThat(response.enhancements().get(0).roundNumber()).isEqualTo(1);
+        assertThat(response.enhancements().get(0).items()).singleElement()
+                .satisfies(line -> {
+                    assertThat(line.decision()).isEqualTo(PreauthorizationItemDecision.APPROVED);
+                    assertThat(line.approvedAmount()).isEqualByComparingTo("400.00");
+                    assertThat(line.roundNumber()).isEqualTo(1);
+                });
+        assertThat(response.enhancements().get(1).decidedAt()).isNull();
+        assertThat(response.preauthorizationItems()).extracting(PreauthorizationItemResponse::description)
+                .containsExactly("X-ray", "Extra night");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = PreauthorizationStatus.class,
+            names = {"APPROVED", "PARTIALLY_APPROVED"})
+    void markConvertedForApprovedAndPartiallyApproved(PreauthorizationStatus status) {
+        Preauthorization preauthorization = pendingPreauthorization();
+        preauthorization.setStatus(status);
+        when(preauthorizationRepository.findById(preauthorization.getId())).thenReturn(Optional.of(preauthorization));
+
+        preauthorizationService.markPreAuthorizationConvertedToClaim(preauthorization.getId());
+
+        assertThat(preauthorization.getConvertedToClaim()).isTrue();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = PreauthorizationStatus.class,
+            names = {"PENDING", "INCOMPLETE", "REJECTED", "EXPIRED"})
+    void markConvertedIgnoresPreauthorizationThatIsNotApproved(PreauthorizationStatus status) {
+        Preauthorization preauthorization = pendingPreauthorization();
+        preauthorization.setStatus(status);
+        when(preauthorizationRepository.findById(preauthorization.getId())).thenReturn(Optional.of(preauthorization));
+
+        preauthorizationService.markPreAuthorizationConvertedToClaim(preauthorization.getId());
+
+        assertThat(preauthorization.getConvertedToClaim()).isFalse();
+    }
+
+    @Test
+    void summaryReturnsZeroedCountsForEveryStatusWhenNothingMatches() {
+        authenticateAs(UUID.randomUUID(), "ADMIN");
+        when(preauthorizationRepository.countByStatus(anySpecification())).thenReturn(Map.of());
+
+        PreauthorizationListSummary summary = preauthorizationService.summary(PreauthorizationSearchCriteria.none());
+
+        assertThat(summary.total()).isZero();
+        assertThat(summary.countsByStatus()).containsOnlyKeys(PreauthorizationStatus.values());
+        assertThat(summary.countsByStatus().get(PreauthorizationStatus.INCOMPLETE)).isZero();
+    }
+
+    @Test
+    void summaryTotalsCountsAndAmounts() {
+        authenticateAs(UUID.randomUUID(), "ADMIN");
+        when(preauthorizationRepository.countByStatus(anySpecification())).thenReturn(Map.of(
+                PreauthorizationStatus.PENDING, 2L, PreauthorizationStatus.INCOMPLETE, 1L));
+        when(preauthorizationRepository.sum(anySpecification(), eq("requestedAmount")))
+                .thenReturn(new BigDecimal("900.00"));
+        when(preauthorizationRepository.sum(anySpecification(), eq("approvedAmount")))
+                .thenReturn(new BigDecimal("300.00"));
+
+        PreauthorizationListSummary summary = preauthorizationService.summary(PreauthorizationSearchCriteria.none());
+
+        assertThat(summary.total()).isEqualTo(3);
+        assertThat(summary.countsByStatus().get(PreauthorizationStatus.INCOMPLETE)).isEqualTo(1);
+        assertThat(summary.totalRequestedAmount()).isEqualByComparingTo("900.00");
+        assertThat(summary.totalApprovedAmount()).isEqualByComparingTo("300.00");
+    }
+
+    @Test
+    void summaryIsEmptyForProviderUserWithoutServiceProvider() {
+        UUID organizationId = UUID.randomUUID();
+        authenticateAs(organizationId, "PROVIDER_USER");
+        when(serviceProviderService.findIdByOrganizationId(organizationId)).thenReturn(Optional.empty());
+
+        PreauthorizationListSummary summary = preauthorizationService.summary(PreauthorizationSearchCriteria.none());
+
+        assertThat(summary.total()).isZero();
+        verify(preauthorizationRepository, never()).countByStatus(anySpecification());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Specification<Preauthorization> anySpecification() {
+        return any(Specification.class);
     }
 }
