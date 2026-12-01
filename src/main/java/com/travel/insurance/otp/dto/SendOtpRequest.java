@@ -8,5 +8,6 @@ import java.util.UUID;
 
 public record SendOtpRequest(
         @NotBlank @Email String email,
-        @NotNull UUID serviceProviderId) {
+        @NotNull UUID serviceProviderId,
+        UUID visitorId) {
 }
