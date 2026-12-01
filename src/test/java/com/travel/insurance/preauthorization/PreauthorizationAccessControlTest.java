@@ -194,11 +194,10 @@ class PreauthorizationAccessControlTest {
                 new PreauthorizationItemRequest("Physiotherapy", BigDecimal.ONE, BigDecimal.TEN, BigDecimal.TEN, null))));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"ADMIN", "CONTACT_CENTER", "INSURER_USER"})
-    void onlyProvidersCanSubmitEnhancement(String role) throws Exception {
+    @Test
+    @WithMockUser(roles = "INSURER_USER")
+    void insurerCannotSubmitEnhancement() throws Exception {
         mockMvc.perform(post("/api/v1/preauthorizations/{id}/enhancements", preauthorizationId)
-                        .with(user("someone").roles(role))
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(enhancementBody()))
@@ -206,10 +205,11 @@ class PreauthorizationAccessControlTest {
         verify(preauthorizationService, never()).submitEnhancement(any(), any());
     }
 
-    @Test
-    @WithMockUser(roles = "PROVIDER_USER")
-    void providerCanSubmitEnhancement() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"PROVIDER_USER", "ADMIN", "CONTACT_CENTER"})
+    void providerAdminAndContactCenterCanSubmitEnhancement(String role) throws Exception {
         mockMvc.perform(post("/api/v1/preauthorizations/{id}/enhancements", preauthorizationId)
+                        .with(user("someone").roles(role))
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(enhancementBody()))
