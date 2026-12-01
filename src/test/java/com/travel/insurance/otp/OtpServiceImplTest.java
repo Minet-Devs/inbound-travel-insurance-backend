@@ -116,11 +116,13 @@ class OtpServiceImplTest {
         Otp linked = new Otp();
         linked.setVisitorId(visitorId);
         linked.setServiceProviderId(serviceProviderId);
+        linked.setEmail(email);
         linked.setOtp("123456");
         linked.setExpiryTime(expiry);
         linked.setCreatedDate(created);
         Otp legacy = new Otp();
         legacy.setServiceProviderId(serviceProviderId);
+        legacy.setEmail("other@example.com");
         legacy.setOtp("654321");
         legacy.setExpiryTime(expiry);
         legacy.setCreatedDate(created.minusSeconds(60));
@@ -134,8 +136,8 @@ class OtpServiceImplTest {
         Page<OtpListItemResponse> result = otpService.list(PageRequest.of(0, 20, Sort.by("otp")));
 
         assertThat(result.getContent()).containsExactly(
-                new OtpListItemResponse("P1234567", "Jane Doe", "City Hospital", "123456", created, expiry),
-                new OtpListItemResponse(null, null, "City Hospital", "654321", created.minusSeconds(60), expiry));
+                new OtpListItemResponse("P1234567", "Jane Doe", email, "City Hospital", "123456", created, expiry),
+                new OtpListItemResponse(null, null, "other@example.com", "City Hospital", "654321", created.minusSeconds(60), expiry));
     }
 
     @Test

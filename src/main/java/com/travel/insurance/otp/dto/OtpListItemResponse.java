@@ -5,6 +5,7 @@ import java.time.Instant;
 public record OtpListItemResponse(
         String passportNumber,
         String visitorName,
+        String email,
         String serviceProviderName,
         String otp,
         Instant createdTime,
