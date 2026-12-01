@@ -882,7 +882,8 @@ Policy
   original request (its `PreauthorizationEnhancement` + items); each later round is an enhancement.
   - Transitions: `PENDING → APPROVED | PARTIALLY_APPROVED | INCOMPLETE | REJECTED` via
     `POST /{id}/decision` (`ADMIN`, `INSURER_USER`, `CONTACT_CENTER`; 409 unless `PENDING`);
-    `INCOMPLETE → PENDING` via `POST /{id}/enhancements` (`PROVIDER_USER` only, own provider's pre-auth;
+    `INCOMPLETE → PENDING` via `POST /{id}/enhancements` (`PROVIDER_USER` for its own provider's pre-auths;
+    `ADMIN` / `CONTACT_CENTER` on a provider's behalf, e.g. the Minet provider portal's shared service account;
     409 unless `INCOMPLETE`; body `PreauthorizationEnhancementRequest` with ≥1 item; 201). `APPROVED` and
     `PARTIALLY_APPROVED` convert to a claim; `INCOMPLETE` does not.
   - Decision: the latest round is the one decided. If it has items, `items` must decide every line exactly

@@ -43,7 +43,7 @@ public interface PreauthorizationService {
     /**
      * Adds an enhancement round (more services) to an INCOMPLETE pre-authorization and sends it back for
      * approval: the round's line amounts are added to the requested amount and the status returns to PENDING.
-     * 409 unless INCOMPLETE; only the owning provider may call it.
+     * 409 unless INCOMPLETE; a provider user may only enhance its own facility's pre-auths.
      */
     PreauthorizationResponse submitEnhancement(UUID id, PreauthorizationEnhancementRequest request);
 
