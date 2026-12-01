@@ -1,5 +1,13 @@
 package com.travel.insurance.preauthorization;
 
+import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationItemRequest;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDashboardSummary;
 import static org.mockito.Mockito.when;
@@ -181,5 +189,32 @@ class PreauthorizationAccessControlTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createBody()))
                 .andExpect(status().isForbidden());
+    }
+
+    private String enhancementBody() throws Exception {
+        return objectMapper.writeValueAsString(new PreauthorizationEnhancementRequest(null, List.of(
+                new PreauthorizationItemRequest("Physiotherapy", BigDecimal.ONE, BigDecimal.TEN, BigDecimal.TEN, null))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ADMIN", "CONTACT_CENTER", "INSURER_USER"})
+    void onlyProvidersCanSubmitEnhancement(String role) throws Exception {
+        mockMvc.perform(post("/api/v1/preauthorizations/{id}/enhancements", preauthorizationId)
+                        .with(user("someone").roles(role))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(enhancementBody()))
+                .andExpect(status().isForbidden());
+        verify(preauthorizationService, never()).submitEnhancement(any(), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "PROVIDER_USER")
+    void providerCanSubmitEnhancement() throws Exception {
+        mockMvc.perform(post("/api/v1/preauthorizations/{id}/enhancements", preauthorizationId)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(enhancementBody()))
+                .andExpect(status().isCreated());
     }
 }

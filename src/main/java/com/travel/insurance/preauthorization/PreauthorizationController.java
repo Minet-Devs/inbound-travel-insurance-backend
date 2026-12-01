@@ -5,6 +5,9 @@ import com.travel.insurance.preauthorization.dto.InsurerPreauthorizationDistribu
 import com.travel.insurance.preauthorization.dto.PreauthorizationDashboardSummary;
 import com.travel.insurance.preauthorization.dto.ServiceProviderPreauthorizationDistribution;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDecisionRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationListSummary;
+import com.travel.insurance.preauthorization.dto.PreauthorizationSearchCriteria;
 import com.travel.insurance.preauthorization.dto.PreauthorizationRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationUpdateRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationResponse;
@@ -14,6 +17,9 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
+import org.springframework.http.HttpHeaders;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -31,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -91,11 +98,36 @@ public class PreauthorizationController {
         return ResponseEntity.ok(preauthorizationService.getById(id));
     }
 
+    /** Filtered list; every filter is optional, see {@link PreauthorizationSearchCriteria}. */
     @GetMapping
     public ResponseEntity<Page<PreauthorizationResponse>> list(
-            @RequestParam(required = false) UUID insurerId,
-            @RequestParam(required = false) String passportNumber, Pageable pageable) {
-        return ResponseEntity.ok(preauthorizationService.list(insurerId, passportNumber, pageable));
+            PreauthorizationSearchCriteria criteria,
+            @PageableDefault(sort = "createdDate", direction = Sort.Direction.DESC) Pageable pageable) {
+        return ResponseEntity.ok(preauthorizationService.search(criteria, pageable));
+    }
+
+    /** Status-tab counts and amount totals over the same filters minus {@code status}. */
+    @GetMapping("/summary")
+    public ResponseEntity<PreauthorizationListSummary> summary(PreauthorizationSearchCriteria criteria) {
+        return ResponseEntity.ok(preauthorizationService.summary(criteria));
+    }
+
+    /** The filtered list as CSV (newest first, at most 10,000 rows). */
+    @GetMapping(path = "/export/csv", produces = "text/csv")
+    public ResponseEntity<byte[]> exportCsv(PreauthorizationSearchCriteria criteria) {
+        byte[] csv = PreauthorizationCsvWriter.write(preauthorizationService.listForExport(criteria));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"preauthorizations.csv\"")
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(csv);
+    }
+
+    /** Owning provider sends more services for an INCOMPLETE pre-auth; it goes back to PENDING. */
+    @PostMapping("/{id}/enhancements")
+    @PreAuthorize("hasRole('PROVIDER_USER')")
+    public ResponseEntity<PreauthorizationResponse> submitEnhancement(
+            @PathVariable UUID id, @Valid @RequestBody PreauthorizationEnhancementRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(preauthorizationService.submitEnhancement(id, request));
     }
 
     @PutMapping("/{id}")

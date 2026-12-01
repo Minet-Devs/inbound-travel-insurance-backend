@@ -6,6 +6,9 @@ import com.travel.insurance.preauthorization.dto.OfflineApproval;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDashboardSummary;
 import com.travel.insurance.preauthorization.dto.ServiceProviderPreauthorizationDistribution;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDecisionRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationListSummary;
+import com.travel.insurance.preauthorization.dto.PreauthorizationSearchCriteria;
 import com.travel.insurance.preauthorization.dto.PreauthorizationRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationUpdateRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationResponse;
@@ -27,6 +30,22 @@ public interface PreauthorizationService {
      * (an unknown passport yields an empty page).
      */
     Page<PreauthorizationResponse> list(UUID insurerId, String passportNumber, Pageable pageable);
+
+    /** Filtered list, scoped to the caller's organization; see {@link PreauthorizationSearchCriteria}. */
+    Page<PreauthorizationResponse> search(PreauthorizationSearchCriteria criteria, Pageable pageable);
+
+    /** Status-tab counts and amount totals over the same filters minus {@code status}. */
+    PreauthorizationListSummary summary(PreauthorizationSearchCriteria criteria);
+
+    /** The filtered list for export, newest first, capped at 10,000 rows. */
+    List<PreauthorizationResponse> listForExport(PreauthorizationSearchCriteria criteria);
+
+    /**
+     * Adds an enhancement round (more services) to an INCOMPLETE pre-authorization and sends it back for
+     * approval: the round's line amounts are added to the requested amount and the status returns to PENDING.
+     * 409 unless INCOMPLETE; only the owning provider may call it.
+     */
+    PreauthorizationResponse submitEnhancement(UUID id, PreauthorizationEnhancementRequest request);
 
     Page<PreauthorizationResponse> listByVisitor(UUID visitorId, Pageable pageable);
 

@@ -2,6 +2,7 @@ package com.travel.insurance.preauthorization;
 
 import com.travel.insurance.benefit.Benefit;
 import com.travel.insurance.icd11.Icd11Code;
+import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementResponse;
 import com.travel.insurance.preauthorization.dto.PreauthorizationItemRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationItemResponse;
 import com.travel.insurance.preauthorization.dto.PreauthorizationRequest;
@@ -51,7 +52,8 @@ public class PreauthorizationMapper {
     public PreauthorizationResponse toResponse(Preauthorization preauthorization, Visitor visitor,
                                                Icd11Code icd11Code, Benefit benefit,
                                                ServiceProviderResponse serviceProvider, UUID medicalServiceId,
-                                               String medicalServiceName, List<PreauthorizationItem> items) {
+                                               String medicalServiceName,
+                                               List<PreauthorizationEnhancementResponse> enhancements) {
         boolean decided = preauthorization.getStatus() != PreauthorizationStatus.PENDING;
 
         return new PreauthorizationResponse(
@@ -81,24 +83,49 @@ public class PreauthorizationMapper {
                         : decided ? preauthorization.getUpdatedBy() : null,
                 preauthorization.getDecidedAt() != null ? preauthorization.getDecidedAt()
                         : decided ? preauthorization.getUpdatedDate() : null,
-                items.stream().map(this::toItemResponse).toList(),
+                enhancements.stream().flatMap(round -> round.items().stream()).toList(),
                 preauthorization.getConvertedToClaim(),
                 preauthorization.getVisitType(),
                 preauthorization.getTreatmentDate(),
                 preauthorization.getDischargeDate(),
                 preauthorization.getExchangeRate(),
-                preauthorization.getApprovedAmountInDollars()
+                preauthorization.getApprovedAmountInDollars(),
+                enhancements
         );
     }
 
-    private PreauthorizationItemResponse toItemResponse(PreauthorizationItem item) {
+    public PreauthorizationEnhancementResponse toEnhancementResponse(PreauthorizationEnhancement round,
+                                                                     String medicalServiceName,
+                                                                     List<PreauthorizationItem> items) {
+        return new PreauthorizationEnhancementResponse(
+                round.getId(),
+                round.getRoundNumber(),
+                round.getMedicalServiceId(),
+                medicalServiceName,
+                round.getRequestedAmount(),
+                round.getApprovedAmount(),
+                round.getDecisionReason(),
+                round.getDecidedBy(),
+                round.getDecidedAt(),
+                round.getCreatedDate(),
+                round.getCreatedBy(),
+                items.stream().map(item -> toItemResponse(item, round.getRoundNumber())).toList()
+        );
+    }
+
+    private PreauthorizationItemResponse toItemResponse(PreauthorizationItem item, int roundNumber) {
         return new PreauthorizationItemResponse(
                 item.getId(),
                 item.getDescription(),
                 item.getQuantity(),
                 item.getUnitPrice(),
                 item.getAmount(),
-                item.getServiceDate()
+                item.getServiceDate(),
+                item.getEnhancementId(),
+                roundNumber,
+                item.getDecision(),
+                item.getApprovedAmount(),
+                item.getDecisionComment()
         );
     }
 }

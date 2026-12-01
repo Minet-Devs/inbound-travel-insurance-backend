@@ -40,6 +40,8 @@ public record PreauthorizationResponse(
         LocalDate treatmentDate,
         LocalDate dischargeDate,
         BigDecimal exchangeRate,
-        BigDecimal approvedAmountInDollars
+        BigDecimal approvedAmountInDollars,
+        /** Submission rounds, oldest first; {@code preauthorizationItems} is all rounds' lines flattened. */
+        List<PreauthorizationEnhancementResponse> enhancements
 ) {
 }
