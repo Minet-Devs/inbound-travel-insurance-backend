@@ -11,6 +11,7 @@ import com.travel.insurance.visitor.dto.InsurerAgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerVisitorCount;
 import com.travel.insurance.visitor.dto.PublicPurchaseDetails;
 import com.travel.insurance.visitor.dto.VisitorEntryExitUpdate;
+import com.travel.insurance.visitor.dto.VisitorIdentity;
 import com.travel.insurance.visitor.dto.VisitorRequest;
 import com.travel.insurance.visitor.dto.VisitorResponse;
 import com.travel.insurance.visitor.dto.VisitorStatusUpdate;
@@ -31,6 +32,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -162,6 +164,20 @@ public class VisitorServiceImpl implements VisitorService {
                 .map(insurer -> new InsurerVisitorCount(
                         insurer.getId(), insurer.getName(), totals.getOrDefault(insurer.getId(), 0L)))
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, VisitorIdentity> identitiesByIds(Collection<UUID> visitorIds) {
+        if (visitorIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, VisitorIdentity> identities = new HashMap<>();
+        for (Visitor visitor : visitorRepository.findAllById(visitorIds)) {
+            identities.put(visitor.getId(),
+                    new VisitorIdentity(visitor.getFullName(), visitor.getPassportNumber()));
+        }
+        return identities;
     }
 
     @Override

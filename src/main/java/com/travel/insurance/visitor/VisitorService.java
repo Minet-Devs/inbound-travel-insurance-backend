@@ -5,6 +5,7 @@ import com.travel.insurance.visitor.dto.InsurerAgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerVisitorCount;
 import com.travel.insurance.visitor.dto.PublicPurchaseDetails;
 import com.travel.insurance.visitor.dto.VisitorEntryExitUpdate;
+import com.travel.insurance.visitor.dto.VisitorIdentity;
 import com.travel.insurance.visitor.dto.VisitorRequest;
 import com.travel.insurance.visitor.dto.VisitorResponse;
 import com.travel.insurance.visitor.dto.VisitorStatusUpdate;
@@ -66,6 +67,9 @@ public interface VisitorService {
      * visitor status. Every insurer is listed, including those with zero visitors.
      */
     List<InsurerAgeGroupVisitorCount> countByInsurerAndAgeGroup();
+
+    /** Name and passport number by visitor id for the given ids; unknown ids are absent from the map. */
+    Map<UUID, VisitorIdentity> identitiesByIds(Collection<UUID> visitorIds);
 
     VisitorResponse update(UUID id, VisitorRequest request);
 

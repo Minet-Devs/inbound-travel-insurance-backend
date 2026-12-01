@@ -2437,14 +2437,24 @@ The `otp` package issues six-digit email codes used to confirm a visitor's
 identity at the point of service (e.g. at a hospital reception), via two
 endpoints:
 
-- `POST /api/v1/otps/send` (`SendOtpRequest`: `email`, `serviceProviderId`) —
-  generates a code and emails it. Returns `202 Accepted`.
+- `POST /api/v1/otps/send` (`SendOtpRequest`: `email`, `serviceProviderId`,
+  optional `visitorId`) — generates a code and emails it. Returns `202 Accepted`.
+  A supplied `visitorId` is validated (`404` if unknown) and stored on the OTP.
+- `GET /api/v1/otps` — paged list (`page`, `size`; default `Pageable`) of **all**
+  OTPs, newest first (`created_date desc`; any `sort` param is ignored). Each item
+  (`OtpListItemResponse`): `passportNumber`, `visitorName`, `serviceProviderName`,
+  `otp`, `createdTime`, `expiryTime`. Includes used/superseded (soft-deleted) OTPs
+  via a native query that bypasses `@SQLRestriction`. `passportNumber`/`visitorName`
+  are `null` for OTPs without a `visitorId` (sent before it was tracked). Names are
+  resolved through `VisitorService.identitiesByIds` and
+  `ServiceProviderService.namesByIds`.
 - `POST /api/v1/otps/verify` (`VerifyOtpRequest`: `email`, `serviceProviderId`,
   `otp`) — checks the code. Returns `200 OK` on success.
 
 Design notes:
 - `Otp` extends `BaseEntity` and is **deliberately standalone** — no FK to
-  `Visitor`/`User`. Columns are `otp` (stored **unhashed** — the code is
+  `Visitor`/`User` (`visitorId` is an optional ID-only reference, nullable column
+  `visitor_id`). Columns are `otp` (stored **unhashed** — the code is
   low-entropy and short-lived, so hashing adds little), `expiryTime`, `email`,
   and `serviceProviderId` (validated against `ServiceProviderService.exists`,
   but not otherwise related to the entity).
