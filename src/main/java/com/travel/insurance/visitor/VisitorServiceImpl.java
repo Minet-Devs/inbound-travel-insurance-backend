@@ -15,6 +15,7 @@ import com.travel.insurance.visitor.dto.InsurerVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerVisitorTrendBucket;
 import com.travel.insurance.visitor.dto.TrendPeriod;
 import com.travel.insurance.visitor.dto.VisitorEntryExitUpdate;
+import com.travel.insurance.visitor.dto.VisitorIdentity;
 import com.travel.insurance.visitor.dto.VisitorRequest;
 import com.travel.insurance.visitor.dto.VisitorResponse;
 import com.travel.insurance.visitor.dto.VisitorStatusUpdate;
@@ -316,6 +317,20 @@ public class VisitorServiceImpl implements VisitorService {
             nationalities.put(visitor.getId(), visitor.getNationality());
         }
         return nationalities;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, VisitorIdentity> identitiesByIds(Collection<UUID> visitorIds) {
+        if (visitorIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, VisitorIdentity> identities = new HashMap<>();
+        for (Visitor visitor : visitorRepository.findAllById(visitorIds)) {
+            identities.put(visitor.getId(),
+                    new VisitorIdentity(visitor.getFullName(), visitor.getPassportNumber()));
+        }
+        return identities;
     }
 
     @Override
