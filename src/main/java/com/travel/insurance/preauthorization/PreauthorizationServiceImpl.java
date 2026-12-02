@@ -24,6 +24,8 @@ import com.travel.insurance.preauthorization.dto.PreauthorizationDashboardSummar
 import com.travel.insurance.preauthorization.dto.ServiceProviderPreauthorizationDistribution;
 import com.travel.insurance.icd11.dto.Icd11CodeResponse;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDecisionRequest;
+import com.travel.insurance.common.domain.VisitType;
+import com.travel.insurance.preauthorization.dto.PreauthorizationDischargeRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementResponse;
 import com.travel.insurance.preauthorization.dto.PreauthorizationItemDecisionRequest;
@@ -78,10 +80,15 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
             PreauthorizationStatus.PARTIALLY_APPROVED,
             PreauthorizationStatus.INCOMPLETE,
             PreauthorizationStatus.REJECTED);
+    /** A discharge request is approved, or sent back to the admitted (partially approved) stay. */
+    private static final Set<PreauthorizationStatus> DISCHARGE_DECISION_STATUSES = EnumSet.of(
+            PreauthorizationStatus.DISCHARGE_APPROVED,
+            PreauthorizationStatus.PARTIALLY_APPROVED);
     private static final int MAX_EXPORT_ROWS = 10_000;
 
     private static final Set<PreauthorizationStatus> GRANTED_STATUSES =
-            EnumSet.of(PreauthorizationStatus.APPROVED, PreauthorizationStatus.PARTIALLY_APPROVED);
+            EnumSet.of(PreauthorizationStatus.APPROVED, PreauthorizationStatus.PARTIALLY_APPROVED,
+                    PreauthorizationStatus.DISCHARGE_APPROVED);
     private static final int DEFAULT_TOP_SERVICE_PROVIDERS = 10;
     private static final String OFFLINE_APPROVAL_REASON = "Offline approval (bulk upload)";
 
@@ -290,31 +297,66 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
     public PreauthorizationResponse submitEnhancement(UUID id, PreauthorizationEnhancementRequest request) {
         Preauthorization preauthorization = getEntityById(id);
         assertVisibleToCurrentUser(preauthorization);
-        if (preauthorization.getStatus() != PreauthorizationStatus.INCOMPLETE) {
-            throw new IllegalStateException("Only an INCOMPLETE pre-authorization can be enhanced; it is "
+        if (!preauthorization.getStatus().acceptsEnhancement(preauthorization.getVisitType())) {
+            throw new IllegalStateException("Only an INCOMPLETE pre-authorization or an admitted inpatient can be "
+                    + "enhanced; it is " + preauthorization.getStatus());
+        }
+        openRound(preauthorization, request.medicalServiceId(), request.preauthorizationItems(), false, null);
+        preauthorization.setStatus(PreauthorizationStatus.PENDING);
+        return enrich(preauthorizationRepository.save(preauthorization));
+    }
+
+    @Override
+    public PreauthorizationResponse requestDischarge(UUID id, PreauthorizationDischargeRequest request) {
+        Preauthorization preauthorization = getEntityById(id);
+        assertVisibleToCurrentUser(preauthorization);
+        if (preauthorization.getVisitType() != VisitType.INPATIENT) {
+            throw new IllegalStateException("Only an INPATIENT pre-authorization can be discharged");
+        }
+        if (!preauthorization.getStatus().isAdmitted(preauthorization.getVisitType())) {
+            throw new IllegalStateException("Discharge can only be requested for an approved inpatient stay; it is "
                     + preauthorization.getStatus());
         }
-        if (request.medicalServiceId() != null) {
-            medicalServiceService.getById(request.medicalServiceId());
+        if (preauthorization.getTreatmentDate() != null
+                && request.dischargeDate().isBefore(preauthorization.getTreatmentDate())) {
+            throw new IllegalArgumentException("Discharge date cannot be before the treatment date");
         }
+        openRound(preauthorization, request.medicalServiceId(), request.preauthorizationItems(), true,
+                request.note());
+        preauthorization.setDischargeDate(request.dischargeDate());
+        preauthorization.setStatus(PreauthorizationStatus.DISCHARGE_REQUESTED);
+        return enrich(preauthorizationRepository.save(preauthorization));
+    }
+
+    /**
+     * Appends a new round with the given lines (none for a discharge request without final services) and adds
+     * their total to the pre-auth's requested amount.
+     */
+    private void openRound(Preauthorization preauthorization, UUID medicalServiceId,
+                           List<PreauthorizationItemRequest> items, boolean discharge, String note) {
+        if (medicalServiceId != null) {
+            medicalServiceService.getById(medicalServiceId);
+        }
+        UUID id = preauthorization.getId();
         List<PreauthorizationEnhancement> rounds =
                 preauthorizationEnhancementRepository.findAllByPreauthorizationIdOrderByRoundNumberAsc(id);
         if (rounds.isEmpty()) {
             // A pre-auth raised before rounds existed: record its original request as round 1 first.
             rounds = List.of(preauthorizationEnhancementRepository.save(originalRound(preauthorization)));
         }
-        BigDecimal roundRequested = sumItemAmounts(request.preauthorizationItems());
+        BigDecimal roundRequested = sumItemAmounts(items);
         PreauthorizationEnhancement round = new PreauthorizationEnhancement();
         round.setPreauthorizationId(id);
         round.setRoundNumber(rounds.get(rounds.size() - 1).getRoundNumber() + 1);
-        round.setMedicalServiceId(request.medicalServiceId());
+        round.setMedicalServiceId(medicalServiceId);
         round.setRequestedAmount(roundRequested);
+        round.setDischarge(discharge);
+        round.setNote(note);
         PreauthorizationEnhancement savedRound = preauthorizationEnhancementRepository.save(round);
-        saveItems(savedRound.getId(), request.preauthorizationItems());
-
+        if (items != null && !items.isEmpty()) {
+            saveItems(savedRound.getId(), items);
+        }
         preauthorization.setRequestedAmount(preauthorization.getRequestedAmount().add(roundRequested));
-        preauthorization.setStatus(PreauthorizationStatus.PENDING);
-        return enrich(preauthorizationRepository.save(preauthorization));
     }
 
     private PreauthorizationEnhancement originalRound(Preauthorization preauthorization) {
@@ -339,10 +381,20 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
     @Override
     public PreauthorizationResponse decide(UUID id, PreauthorizationDecisionRequest request) {
         Preauthorization preauthorization = getEntityById(id);
-        if (preauthorization.getStatus() != PreauthorizationStatus.PENDING) {
+        if (!preauthorization.getStatus().isAwaitingDecision()) {
             throw new IllegalStateException("Pre-authorization has already been decided");
         }
-        if (!DECISION_STATUSES.contains(request.status())) {
+        boolean dischargeReview = preauthorization.getStatus() == PreauthorizationStatus.DISCHARGE_REQUESTED;
+        if (dischargeReview) {
+            if (!DISCHARGE_DECISION_STATUSES.contains(request.status())) {
+                throw new IllegalArgumentException("A discharge request can only be approved (DISCHARGE_APPROVED) "
+                        + "or sent back (PARTIALLY_APPROVED)");
+            }
+            if (request.status() == PreauthorizationStatus.PARTIALLY_APPROVED
+                    && (request.reason() == null || request.reason().isBlank())) {
+                throw new IllegalArgumentException("A reason is required to send a discharge request back");
+            }
+        } else if (!DECISION_STATUSES.contains(request.status())) {
             throw new IllegalArgumentException("Decision status must be one of " + DECISION_STATUSES);
         }
         List<PreauthorizationEnhancement> rounds =
@@ -355,7 +407,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         List<PreauthorizationItem> items = round != null
                 ? preauthorizationItemRepository.findAllByEnhancementId(round.getId())
                 : List.of();
-        applyDecision(preauthorization, round, items, approvedEarlier, request);
+        applyDecision(preauthorization, round, items, approvedEarlier, request, dischargeReview);
         Preauthorization saved = preauthorizationRepository.save(preauthorization);
         publishDecided(saved);
         return enrich(saved);
@@ -375,7 +427,8 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         }
         return new PreauthorizationDashboardSummary(
                 counts.values().stream().mapToLong(Long::longValue).sum(),
-                counts.getOrDefault(PreauthorizationStatus.APPROVED, 0L),
+                counts.getOrDefault(PreauthorizationStatus.APPROVED, 0L)
+                        + counts.getOrDefault(PreauthorizationStatus.DISCHARGE_APPROVED, 0L),
                 counts.getOrDefault(PreauthorizationStatus.REJECTED, 0L),
                 counts.getOrDefault(PreauthorizationStatus.PARTIALLY_APPROVED, 0L));
     }
@@ -491,7 +544,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
     public void markPreAuthorizationConvertedToClaim(UUID id) {
         Preauthorization preauthorization = getEntityById(id);
 
-        if (preauthorization.getStatus().isConvertibleToClaim() &&!Boolean.TRUE.equals(preauthorization.getConvertedToClaim())) {
+        if (preauthorization.getStatus().isConvertibleToClaim(preauthorization.getVisitType()) &&!Boolean.TRUE.equals(preauthorization.getConvertedToClaim())) {
             preauthorization.setConvertedToClaim(true);
 
             preauthorizationRepository.save(preauthorization);
@@ -551,19 +604,27 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
      * approved amount is the sum of the approved lines; without lines, the round is approved as a whole.
      * The pre-auth's approved amount accumulates over rounds; a REJECTED decision zeroes it. Declining every
      * line of a pre-auth that has nothing approved from earlier rounds rejects it outright.
+     *
+     * <p>Discharge review: approving decides the discharge round's final lines like any round (declining all of
+     * them does not reject the stay); sending it back declines those lines and clears the requested
+     * discharge date, leaving the earlier approvals in place.
      */
     private void applyDecision(Preauthorization preauthorization, PreauthorizationEnhancement round,
                                List<PreauthorizationItem> items, BigDecimal approvedEarlier,
-                               PreauthorizationDecisionRequest request) {
+                               PreauthorizationDecisionRequest request, boolean dischargeReview) {
         PreauthorizationStatus status = request.status();
         BigDecimal roundRequested = round != null ? round.getRequestedAmount() : preauthorization.getRequestedAmount();
         BigDecimal roundApproved;
-        if (status == PreauthorizationStatus.REJECTED) {
+        boolean sentBack = dischargeReview && status == PreauthorizationStatus.PARTIALLY_APPROVED;
+        if (status == PreauthorizationStatus.REJECTED || sentBack) {
             items.forEach(item -> decline(item, null));
             roundApproved = BigDecimal.ZERO;
+            if (sentBack) {
+                preauthorization.setDischargeDate(null);
+            }
         } else if (!items.isEmpty()) {
             roundApproved = applyItemDecisions(items, request.items());
-            if (roundApproved.signum() == 0 && approvedEarlier.signum() == 0) {
+            if (!dischargeReview && roundApproved.signum() == 0 && approvedEarlier.signum() == 0) {
                 status = PreauthorizationStatus.REJECTED;
             }
         } else {

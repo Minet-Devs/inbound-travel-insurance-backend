@@ -27,6 +27,7 @@ import com.travel.insurance.policy.Policy;
 import com.travel.insurance.policy.PolicyService;
 import com.travel.insurance.policy.PolicyStatus;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDecisionRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationDischargeRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationItemDecisionRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationItemRequest;
@@ -374,7 +375,8 @@ class PreauthorizationServiceImplTest {
         when(insurerService.listAll()).thenReturn(List.of(
                 insurerResponse(insurerId, "Jubilee Insurance"), insurerResponse(otherInsurerId, "Pioneer")));
         when(preauthorizationRepository.summarizeByInsurer(
-                Set.of(PreauthorizationStatus.APPROVED, PreauthorizationStatus.PARTIALLY_APPROVED),
+                Set.of(PreauthorizationStatus.APPROVED, PreauthorizationStatus.PARTIALLY_APPROVED,
+                        PreauthorizationStatus.DISCHARGE_APPROVED),
                 null, null, null, null))
                 .thenReturn(List.of(dashboardTotal(insurerId, 3, "1500.00")));
 
@@ -398,7 +400,8 @@ class PreauthorizationServiceImplTest {
         totals.add(dashboardTotal(tieWinner, 20, "999.00"));
         names.put(tieWinner, "Tie winner");
         when(preauthorizationRepository.summarizeByServiceProvider(
-                Set.of(PreauthorizationStatus.APPROVED, PreauthorizationStatus.PARTIALLY_APPROVED),
+                Set.of(PreauthorizationStatus.APPROVED, PreauthorizationStatus.PARTIALLY_APPROVED,
+                        PreauthorizationStatus.DISCHARGE_APPROVED),
                 null, null, null, null)).thenReturn(totals);
         when(serviceProviderService.namesByIds(any())).thenReturn(names);
 
@@ -1320,6 +1323,189 @@ class PreauthorizationServiceImplTest {
                 new PreauthorizationEnhancementRequest(null, List.of(new PreauthorizationItemRequest(
                         "Extra", BigDecimal.ONE, BigDecimal.TEN, BigDecimal.TEN, null)))))
                 .isInstanceOf(AccessDeniedException.class);
+    }
+
+    // ---- inpatient admission and discharge ------------------------------------------------------------
+
+    private Preauthorization admittedInpatient(PreauthorizationStatus status) {
+        Preauthorization preauthorization = pendingPreauthorization();
+        preauthorization.setVisitType(VisitType.INPATIENT);
+        preauthorization.setStatus(status);
+        preauthorization.setApprovedAmount(new BigDecimal("400.00"));
+        preauthorization.setTreatmentDate(LocalDate.of(2026, 11, 20));
+        return preauthorization;
+    }
+
+    private static PreauthorizationItemRequest line(String description, String amount) {
+        return new PreauthorizationItemRequest(description, BigDecimal.ONE, new BigDecimal(amount),
+                new BigDecimal(amount), null);
+    }
+
+    @Test
+    void submitEnhancementAcceptsAdmittedInpatient() {
+        Preauthorization admitted = admittedInpatient(PreauthorizationStatus.PARTIALLY_APPROVED);
+        stubRounds(admitted, round(admitted, 1, "500.00", "400.00"));
+
+        PreauthorizationResponse response = preauthorizationService.submitEnhancement(admitted.getId(),
+                new PreauthorizationEnhancementRequest(null, List.of(line("Extra night", "150.00"))));
+
+        assertThat(response.status()).isEqualTo(PreauthorizationStatus.PENDING);
+        assertThat(response.requestedAmount()).isEqualByComparingTo("650.00");
+    }
+
+    @Test
+    void submitEnhancementRejectsPartiallyApprovedOutpatient() {
+        Preauthorization outpatient = pendingPreauthorization();
+        outpatient.setVisitType(VisitType.OUTPATIENT);
+        outpatient.setStatus(PreauthorizationStatus.PARTIALLY_APPROVED);
+        when(preauthorizationRepository.findById(outpatient.getId())).thenReturn(Optional.of(outpatient));
+
+        assertThatThrownBy(() -> preauthorizationService.submitEnhancement(outpatient.getId(),
+                new PreauthorizationEnhancementRequest(null, List.of(line("Extra", "10.00")))))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void requestDischargeAddsDischargeRoundAndAwaitsReview() {
+        Preauthorization admitted = admittedInpatient(PreauthorizationStatus.PARTIALLY_APPROVED);
+        stubRounds(admitted, round(admitted, 1, "500.00", "400.00"));
+
+        PreauthorizationResponse response = preauthorizationService.requestDischarge(admitted.getId(),
+                new PreauthorizationDischargeRequest(LocalDate.of(2026, 11, 25), "Stable, discharged home", null,
+                        List.of(line("Discharge medication", "80.00"))));
+
+        assertThat(response.status()).isEqualTo(PreauthorizationStatus.DISCHARGE_REQUESTED);
+        assertThat(response.dischargeDate()).isEqualTo(LocalDate.of(2026, 11, 25));
+        assertThat(response.requestedAmount()).isEqualByComparingTo("580.00");
+        org.mockito.ArgumentCaptor<PreauthorizationEnhancement> saved =
+                org.mockito.ArgumentCaptor.forClass(PreauthorizationEnhancement.class);
+        verify(preauthorizationEnhancementRepository).save(saved.capture());
+        assertThat(saved.getValue().isDischarge()).isTrue();
+        assertThat(saved.getValue().getNote()).isEqualTo("Stable, discharged home");
+        assertThat(saved.getValue().getRoundNumber()).isEqualTo(2);
+    }
+
+    @Test
+    void requestDischargeWithoutFinalServicesSavesNoLines() {
+        Preauthorization admitted = admittedInpatient(PreauthorizationStatus.APPROVED);
+        stubRounds(admitted, round(admitted, 1, "500.00", "400.00"));
+
+        PreauthorizationResponse response = preauthorizationService.requestDischarge(admitted.getId(),
+                new PreauthorizationDischargeRequest(LocalDate.of(2026, 11, 25), null, null, null));
+
+        assertThat(response.status()).isEqualTo(PreauthorizationStatus.DISCHARGE_REQUESTED);
+        assertThat(response.requestedAmount()).isEqualByComparingTo("500.00");
+        verify(preauthorizationItemRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void requestDischargeRejectsOutpatientAndNonAdmittedStays() {
+        Preauthorization outpatient = admittedInpatient(PreauthorizationStatus.APPROVED);
+        outpatient.setVisitType(VisitType.OUTPATIENT);
+        Preauthorization pendingInpatient = admittedInpatient(PreauthorizationStatus.PENDING);
+        when(preauthorizationRepository.findById(outpatient.getId())).thenReturn(Optional.of(outpatient));
+        when(preauthorizationRepository.findById(pendingInpatient.getId())).thenReturn(Optional.of(pendingInpatient));
+        PreauthorizationDischargeRequest request =
+                new PreauthorizationDischargeRequest(LocalDate.of(2026, 11, 25), null, null, null);
+
+        assertThatThrownBy(() -> preauthorizationService.requestDischarge(outpatient.getId(), request))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> preauthorizationService.requestDischarge(pendingInpatient.getId(), request))
+                .isInstanceOf(IllegalStateException.class);
+        verify(preauthorizationRepository, never()).save(any());
+    }
+
+    @Test
+    void requestDischargeRejectsDateBeforeTreatment() {
+        Preauthorization admitted = admittedInpatient(PreauthorizationStatus.APPROVED);
+        when(preauthorizationRepository.findById(admitted.getId())).thenReturn(Optional.of(admitted));
+
+        assertThatThrownBy(() -> preauthorizationService.requestDischarge(admitted.getId(),
+                new PreauthorizationDischargeRequest(LocalDate.of(2026, 11, 19), null, null, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void decideApprovesDischargeAndAccumulatesFinalLines() {
+        Preauthorization requested = admittedInpatient(PreauthorizationStatus.DISCHARGE_REQUESTED);
+        PreauthorizationEnhancement round1 = round(requested, 1, "500.00", "400.00");
+        PreauthorizationEnhancement discharge = round(requested, 2, "80.00", null);
+        discharge.setDischarge(true);
+        PreauthorizationItem meds = item(discharge, "Discharge medication", "80.00");
+        stubRounds(requested, round1, discharge);
+        when(preauthorizationItemRepository.findAllByEnhancementId(discharge.getId())).thenReturn(List.of(meds));
+
+        PreauthorizationResponse response = preauthorizationService.decide(requested.getId(),
+                new PreauthorizationDecisionRequest(PreauthorizationStatus.DISCHARGE_APPROVED, null, null,
+                        List.of(new PreauthorizationItemDecisionRequest(meds.getId(),
+                                PreauthorizationItemDecision.APPROVED, null, null))));
+
+        assertThat(response.status()).isEqualTo(PreauthorizationStatus.DISCHARGE_APPROVED);
+        assertThat(response.approvedAmount()).isEqualByComparingTo("480.00");
+        assertThat(discharge.isDecided()).isTrue();
+    }
+
+    @Test
+    void decideApprovingDischargeWithEveryFinalLineDeclinedDoesNotReject() {
+        Preauthorization requested = admittedInpatient(PreauthorizationStatus.DISCHARGE_REQUESTED);
+        requested.setApprovedAmount(BigDecimal.ZERO);
+        PreauthorizationEnhancement round1 = round(requested, 1, "500.00", "0.00");
+        PreauthorizationEnhancement discharge = round(requested, 2, "80.00", null);
+        PreauthorizationItem meds = item(discharge, "Discharge medication", "80.00");
+        stubRounds(requested, round1, discharge);
+        when(preauthorizationItemRepository.findAllByEnhancementId(discharge.getId())).thenReturn(List.of(meds));
+
+        PreauthorizationResponse response = preauthorizationService.decide(requested.getId(),
+                new PreauthorizationDecisionRequest(PreauthorizationStatus.DISCHARGE_APPROVED, null, null,
+                        List.of(new PreauthorizationItemDecisionRequest(meds.getId(),
+                                PreauthorizationItemDecision.DECLINED, null, "not covered"))));
+
+        assertThat(response.status()).isEqualTo(PreauthorizationStatus.DISCHARGE_APPROVED);
+    }
+
+    @Test
+    void decideSendsDischargeBackToTheAdmittedStay() {
+        Preauthorization requested = admittedInpatient(PreauthorizationStatus.DISCHARGE_REQUESTED);
+        requested.setDischargeDate(LocalDate.of(2026, 11, 25));
+        PreauthorizationEnhancement round1 = round(requested, 1, "500.00", "400.00");
+        PreauthorizationEnhancement discharge = round(requested, 2, "80.00", null);
+        PreauthorizationItem meds = item(discharge, "Discharge medication", "80.00");
+        stubRounds(requested, round1, discharge);
+        when(preauthorizationItemRepository.findAllByEnhancementId(discharge.getId())).thenReturn(List.of(meds));
+
+        PreauthorizationResponse response = preauthorizationService.decide(requested.getId(),
+                new PreauthorizationDecisionRequest(PreauthorizationStatus.PARTIALLY_APPROVED, null,
+                        "Attach the discharge summary"));
+
+        assertThat(response.status()).isEqualTo(PreauthorizationStatus.PARTIALLY_APPROVED);
+        assertThat(response.approvedAmount()).isEqualByComparingTo("400.00");
+        assertThat(response.dischargeDate()).isNull();
+        assertThat(meds.getDecision()).isEqualTo(PreauthorizationItemDecision.DECLINED);
+        assertThat(discharge.getDecisionReason()).isEqualTo("Attach the discharge summary");
+    }
+
+    @Test
+    void decideOnDischargeRequiresApproveOrSendBackWithReason() {
+        Preauthorization requested = admittedInpatient(PreauthorizationStatus.DISCHARGE_REQUESTED);
+        stubRounds(requested, round(requested, 1, "500.00", "400.00"));
+
+        assertThatThrownBy(() -> preauthorizationService.decide(requested.getId(),
+                new PreauthorizationDecisionRequest(PreauthorizationStatus.APPROVED, null, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> preauthorizationService.decide(requested.getId(),
+                new PreauthorizationDecisionRequest(PreauthorizationStatus.PARTIALLY_APPROVED, null, " ")))
+                .isInstanceOf(IllegalArgumentException.class);
+        verify(preauthorizationRepository, never()).save(any());
+    }
+
+    @Test
+    void decideRejectsDischargeApprovedForAPendingRequest() {
+        Preauthorization pending = pendingPreauthorization();
+        stubRounds(pending);
+
+        assertThatThrownBy(() -> preauthorizationService.decide(pending.getId(),
+                new PreauthorizationDecisionRequest(PreauthorizationStatus.DISCHARGE_APPROVED, null, null)))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

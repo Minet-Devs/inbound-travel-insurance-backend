@@ -1242,12 +1242,11 @@ class ClaimServiceImplTest {
 
     private PreauthorizationResponse preauthResponse(PreauthorizationStatus status, Boolean converted,
                                                      List<PreauthorizationItemResponse> items) {
-        return preauthResponse(status, converted, items, VisitType.INPATIENT);
+        return preauthResponse(status, converted, items, VisitType.OUTPATIENT);
     }
 
     private PreauthorizationResponse preauthResponse(PreauthorizationStatus status, Boolean converted,
-                                                     List<PreauthorizationItemResponse> items,
-                                                     VisitType visitType) {
+                                                     List<PreauthorizationItemResponse> items, VisitType visitType) {
         return new PreauthorizationResponse(preauthId, policyId, insurerId, visitorId, "Jane Traveler", "A1234567",
                 diagnosisId1, "B54", "Malaria", benefitId, "Inpatient", serviceProviderId, "City Hospital",
                 medicalServiceId, "Ward admission", new BigDecimal("60000.00"), new BigDecimal("50000.00"),
@@ -1370,7 +1369,7 @@ class ClaimServiceImplTest {
     @Test
     void createFromPreauthorizationCopiesPreauthAndInvoicesRequestedLines() {
         when(preauthorizationService.getById(preauthId)).thenReturn(
-                preauthResponse(PreauthorizationStatus.PARTIALLY_APPROVED, false, List.of()));
+                preauthResponse(PreauthorizationStatus.DISCHARGE_APPROVED, false, List.of(), VisitType.INPATIENT));
         when(currencyConversionService.getExchangeRate("KES", "USD")).thenReturn(KES_TO_USD);
         when(claimRepository.save(any(Claim.class))).thenAnswer(invocation -> invocation.getArgument(0));
         UUID otherServiceId = UUID.randomUUID();
@@ -1621,7 +1620,21 @@ class ClaimServiceImplTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.EnumSource(value = PreauthorizationStatus.class,
-            names = {"INCOMPLETE", "REJECTED", "EXPIRED"})
+            names = {"APPROVED", "PARTIALLY_APPROVED", "DISCHARGE_REQUESTED", "PENDING"})
+    void createFromPreauthorizationRejectsInpatientUntilDischargeIsApproved(PreauthorizationStatus status) {
+        when(preauthorizationService.getById(preauthId))
+                .thenReturn(preauthResponse(status, false, List.of(), VisitType.INPATIENT));
+
+        assertThatThrownBy(() -> claimService.createFromPreauthorization(
+                preauthId, convertRequest("INV-81", invoiceLine(null, "100.00"))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("discharge");
+        verify(claimRepository, never()).save(any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = PreauthorizationStatus.class,
+            names = {"INCOMPLETE", "REJECTED", "EXPIRED", "DISCHARGE_APPROVED"})
     void createFromPreauthorizationRejectsPreauthThatIsNotApproved(PreauthorizationStatus status) {
         when(preauthorizationService.getById(preauthId)).thenReturn(preauthResponse(status, false, List.of()));
 

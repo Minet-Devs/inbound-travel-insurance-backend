@@ -6,6 +6,7 @@ import com.travel.insurance.preauthorization.dto.OfflineApproval;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDashboardSummary;
 import com.travel.insurance.preauthorization.dto.ServiceProviderPreauthorizationDistribution;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDecisionRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationDischargeRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationListSummary;
 import com.travel.insurance.preauthorization.dto.PreauthorizationSearchCriteria;
@@ -41,11 +42,19 @@ public interface PreauthorizationService {
     List<PreauthorizationResponse> listForExport(PreauthorizationSearchCriteria criteria);
 
     /**
-     * Adds an enhancement round (more services) to an INCOMPLETE pre-authorization and sends it back for
-     * approval: the round's line amounts are added to the requested amount and the status returns to PENDING.
-     * 409 unless INCOMPLETE; a provider user may only enhance its own facility's pre-auths.
+     * Adds an enhancement round (more services) to an INCOMPLETE pre-authorization, or to an admitted
+     * inpatient (APPROVED / PARTIALLY_APPROVED), and sends it back for approval: the round's line amounts
+     * are added to the requested amount and the status returns to PENDING. 409 otherwise; a provider user
+     * may only enhance its own facility's pre-auths.
      */
     PreauthorizationResponse submitEnhancement(UUID id, PreauthorizationEnhancementRequest request);
+
+    /**
+     * Inpatient discharge request for an admitted stay (APPROVED / PARTIALLY_APPROVED): records a discharge
+     * round with any final services and the note, sets the discharge date and moves to DISCHARGE_REQUESTED
+     * for the approver to review. 409 for outpatient or non-admitted requests.
+     */
+    PreauthorizationResponse requestDischarge(UUID id, PreauthorizationDischargeRequest request);
 
     Page<PreauthorizationResponse> listByVisitor(UUID visitorId, Pageable pageable);
 
