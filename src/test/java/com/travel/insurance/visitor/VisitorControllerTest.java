@@ -6,6 +6,7 @@ import com.travel.insurance.visitor.dto.AgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerAgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.CountryVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerVisitorCount;
+import com.travel.insurance.visitor.dto.InsurerVisitorResponse;
 import com.travel.insurance.visitor.dto.InsurerVisitorTrendBucket;
 import com.travel.insurance.visitor.dto.TrendPeriod;
 import com.travel.insurance.visitor.dto.VisitorEntryExitUpdate;
@@ -197,6 +198,30 @@ class VisitorControllerTest {
         mockMvc.perform(get("/api/v1/visitors").param("insurerId", insurerId.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(visitorId.toString()));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void listByInsurerReturnsSummaryFields() throws Exception {
+        UUID insurerId = UUID.randomUUID();
+        when(visitorService.listByInsurer(eq(insurerId), any()))
+                .thenReturn(new PageImpl<>(List.of(new InsurerVisitorResponse(
+                        "Jane Doe", "P123", LocalDate.of(1990, 1, 1), Gender.FEMALE, "US", 35,
+                        LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 10), "CERT-1", false))));
+
+        mockMvc.perform(get("/api/v1/visitors/by-insurer").param("insurerId", insurerId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].fullName").value("Jane Doe"))
+                .andExpect(jsonPath("$.content[0].passportNumber").value("P123"))
+                .andExpect(jsonPath("$.content[0].certificateSerialNumber").value("CERT-1"))
+                .andExpect(jsonPath("$.content[0].fetchedByInsurer").value(false));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void listByInsurerWithoutInsurerIdIsBadRequest() throws Exception {
+        mockMvc.perform(get("/api/v1/visitors/by-insurer"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

@@ -10,4 +10,9 @@ class VisitorSentToMinetTest {
     void newVisitorIsNotSentToMinet() {
         assertThat(new Visitor().isSentToMinet()).isFalse();
     }
+
+    @Test
+    void newVisitorIsNotFetchedByInsurer() {
+        assertThat(new Visitor().isFetchedByInsurer()).isFalse();
+    }
 }

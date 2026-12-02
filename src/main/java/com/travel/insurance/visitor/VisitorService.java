@@ -4,6 +4,7 @@ import com.travel.insurance.visitor.dto.AgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerAgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.CountryVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerVisitorCount;
+import com.travel.insurance.visitor.dto.InsurerVisitorResponse;
 import com.travel.insurance.visitor.dto.InsurerVisitorTrendBucket;
 import com.travel.insurance.visitor.dto.TrendPeriod;
 import com.travel.insurance.visitor.dto.VisitorEntryExitUpdate;
@@ -42,6 +43,8 @@ public interface VisitorService {
     Optional<UUID> findIdByPassportNumber(String passportNumber);
 
     Page<VisitorResponse> list(UUID insurerId, Pageable pageable);
+
+    Page<InsurerVisitorResponse> listByInsurer(UUID insurerId, Pageable pageable);
 
     List<VisitorResponse> listForExport(UUID insurerId, VisitorStatus status,
                                         LocalDate dateFrom, LocalDate dateTo);

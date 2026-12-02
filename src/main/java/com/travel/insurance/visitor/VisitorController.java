@@ -4,6 +4,7 @@ import com.travel.insurance.visitor.dto.AgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.CountryVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerAgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerVisitorCount;
+import com.travel.insurance.visitor.dto.InsurerVisitorResponse;
 import com.travel.insurance.visitor.dto.InsurerVisitorTrendBucket;
 import com.travel.insurance.visitor.dto.TrendPeriod;
 import com.travel.insurance.visitor.dto.VisitorDetailResponse;
@@ -74,6 +75,12 @@ public class VisitorController {
     public ResponseEntity<Page<VisitorResponse>> list(
             @RequestParam(required = false) UUID insurerId, Pageable pageable) {
         return ResponseEntity.ok(visitorService.list(insurerId, pageable));
+    }
+
+    @GetMapping("/by-insurer")
+    public ResponseEntity<Page<InsurerVisitorResponse>> listByInsurer(
+            @RequestParam UUID insurerId, Pageable pageable) {
+        return ResponseEntity.ok(visitorService.listByInsurer(insurerId, pageable));
     }
 
     @GetMapping("/distribution-by-insurer")

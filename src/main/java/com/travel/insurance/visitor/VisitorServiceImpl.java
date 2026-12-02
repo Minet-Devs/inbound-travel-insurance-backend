@@ -8,6 +8,7 @@ import com.travel.insurance.insurer.Insurer;
 import com.travel.insurance.insurer.InsurerRepository;
 import com.travel.insurance.policy.Policy;
 import com.travel.insurance.policy.PolicyService;
+import com.travel.insurance.visitor.dto.InsurerVisitorResponse;
 import com.travel.insurance.visitor.dto.AgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerAgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.CountryVisitorCount;
@@ -405,6 +406,15 @@ public class VisitorServiceImpl implements VisitorService {
                 ? visitorRepository.findAll(pageable)
                 : visitorRepository.findByInsurerId(insurerId, pageable);
         return visitors.map(visitorMapper::toResponse);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<InsurerVisitorResponse> listByInsurer(UUID insurerId, Pageable pageable) {
+        return visitorRepository.findByInsurerId(insurerId, pageable).map(v -> new InsurerVisitorResponse(
+                v.getFullName(), v.getPassportNumber(), v.getDateOfBirth(), v.getGender(),
+                v.getNationality(), v.getAge(), v.getDateIn(), v.getDateOut(),
+                v.getCertificateSerialNumber(), v.isFetchedByInsurer()));
     }
 
     @Override
