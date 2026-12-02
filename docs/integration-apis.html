@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Insurer Integration APIs</title>
+<style>
+@page{size:A4;margin:18mm}
+body{font-family:-apple-system,Helvetica,Arial,sans-serif;color:#1a2332;font-size:10.5pt;line-height:1.5}
+h1{font-size:24pt;margin:0 0 4pt;color:#0b3d6e}
+h2{font-size:15pt;color:#0b3d6e;border-bottom:2px solid #0b3d6e;padding-bottom:3pt;margin-top:22pt;page-break-after:avoid}
+h3{font-size:11.5pt;margin:14pt 0 4pt}
+.sub{color:#5a6678;margin-bottom:14pt}
+code,pre{font-family:Menlo,Consolas,monospace;font-size:9pt}
+pre{background:#f3f5f8;border:1px solid #dde2ea;border-radius:4px;padding:8pt;white-space:pre-wrap;page-break-inside:avoid}
+table{border-collapse:collapse;width:100%;margin:6pt 0;page-break-inside:avoid}
+th,td{border:1px solid #dde2ea;padding:4pt 6pt;text-align:left;vertical-align:top;font-size:9.5pt}
+th{background:#eaf0f7}
+.m{display:inline-block;padding:1pt 7pt;border-radius:3px;color:#fff;font-weight:700;font-size:9pt;margin-right:6pt}
+.post{background:#1b7f4c}.get{background:#1f6fb5}.patch{background:#b8741a}
+.ep{font-family:Menlo,monospace;font-size:10pt;font-weight:600}
+.note{background:#fff7e6;border-left:4px solid #e0a030;padding:6pt 9pt;margin:8pt 0;page-break-inside:avoid}
+.flow{display:flex;gap:8pt;margin:10pt 0}
+.step{flex:1;border:1px solid #0b3d6e;border-radius:6px;padding:8pt;text-align:center;font-size:9.5pt}
+.step b{display:block;color:#0b3d6e;font-size:11pt}
+.arrow{align-self:center;color:#0b3d6e;font-weight:700}
+</style></head><body>
+
+<h1>Insurer Integration APIs</h1>
+<div class="sub">Inbound Travel Health Insurance &middot; Integration journey: authenticate, fetch visitors, confirm fetched</div>
+
+<p><b>Base URL:</b> <code>https://api.inboundtravelhealthinsurance.ke</code><br>
+All requests and responses use JSON (<code>Content-Type: application/json</code>).</p>
+
+<h2>The journey</h2>
+<div class="flow">
+<div class="step"><b>1. Authenticate</b>POST /api/v1/auth/login</div><div class="arrow">&rarr;</div>
+<div class="step"><b>2. Fetch visitors</b>GET /api/v1/visitors/by-insurer</div><div class="arrow">&rarr;</div>
+<div class="step"><b>3. Mark as fetched</b>PATCH /api/v1/visitors/by-passport/fetched-by-insurer</div>
+</div>
+<p>Each visitor has a <code>fetchedByInsurer</code> flag, <code>false</code> by default. Step 2 returns only visitors whose flag is
+<code>false</code>. After you have stored them, step 3 sets the flag to <code>true</code>, so the next fetch returns only <i>new</i> visitors.
+Setting it back to <code>false</code> makes a visitor appear in the fetch again.</p>
+
+<h2>1. Authentication</h2>
+<p><span class="m post">POST</span><span class="ep">/api/v1/auth/login</span></p>
+<p>Exchange your credentials for a bearer access token. Use that token on every call in steps 2 and 3.</p>
+<h3>Request body</h3>
+<table><tr><th>Field</th><th>Type</th><th>Required</th><th>Description</th></tr>
+<tr><td>email</td><td>string</td><td>yes</td><td>Your user email</td></tr>
+<tr><td>password</td><td>string</td><td>yes</td><td>Your password</td></tr></table>
+<pre>curl -X POST https://api.inboundtravelhealthinsurance.ke/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"user@insurer.com","password":"********"}'</pre>
+<h3>Response <code>200</code></h3>
+<pre>{
+  "accessToken": "eyJhbGciOi...",
+  "refreshToken": "eyJhbGciOi...",
+  "tokenType": "Bearer",
+  "expiresInSeconds": 108000
+}</pre>
+<p>Send the token as <code>Authorization: Bearer &lt;accessToken&gt;</code>. Invalid credentials return <code>401</code>.</p>
+<h3>Refreshing the token</h3>
+<p><span class="m post">POST</span><span class="ep">/api/v1/auth/refresh</span></p>
+<p>When the access token expires (see <code>expiresInSeconds</code>), get a new pair without logging in again.</p>
+<pre>curl -X POST https://api.inboundtravelhealthinsurance.ke/api/v1/auth/refresh \
+  -H "Content-Type: application/json" \
+  -d '{"refreshToken":"eyJhbGciOi..."}'</pre>
+<p>The response has the same shape as login. An invalid or expired refresh token returns <code>401</code>.</p>
+
+<h2>2. Fetch visitors data</h2>
+<p><span class="m get">GET</span><span class="ep">/api/v1/visitors/by-insurer</span></p>
+<p>Returns a page of your visitors that have <b>not yet been fetched</b> (<code>fetchedByInsurer = false</code>). This call does not change any data.</p>
+<h3>Query parameters</h3>
+<table><tr><th>Param</th><th>Required</th><th>Description</th></tr>
+<tr><td>insurerId</td><td>yes</td><td>UUID of the insurer. Omitting it returns <code>400</code>.</td></tr>
+<tr><td>page</td><td>no</td><td>Zero-based page number (default 0)</td></tr>
+<tr><td>size</td><td>no</td><td>Page size (default 20)</td></tr>
+<tr><td>sort</td><td>no</td><td>e.g. <code>sort=dateIn,desc</code></td></tr></table>
+<pre>curl "https://api.inboundtravelhealthinsurance.ke/api/v1/visitors/by-insurer?insurerId=3fa85f64-5717-4562-b3fc-2c963f66afa6&amp;page=0&amp;size=50" \
+  -H "Authorization: Bearer &lt;accessToken&gt;"</pre>
+<h3>Response <code>200</code></h3>
+<pre>{
+  "content": [
+    {
+      "fullName": "Jane Doe",
+      "passportNumber": "22FA49181",
+      "dateOfBirth": "1990-01-01",
+      "gender": "FEMALE",
+      "nationality": "US",
+      "age": 35,
+      "dateIn": "2026-08-01",
+      "dateOut": "2026-08-10",
+      "certificateSerialNumber": "CERT-000123",
+      "fetchedByInsurer": false
+    }
+  ],
+  "totalElements": 1, "totalPages": 1, "number": 0, "size": 50
+}</pre>
+<h3>Visitor fields</h3>
+<table><tr><th>Field</th><th>Description</th></tr>
+<tr><td>fullName</td><td>Visitor's full name</td></tr>
+<tr><td>passportNumber</td><td>Passport number; use it as the key in step 3</td></tr>
+<tr><td>dateOfBirth</td><td>ISO date</td></tr>
+<tr><td>gender</td><td>Gender enum value</td></tr>
+<tr><td>nationality</td><td>Nationality as recorded</td></tr>
+<tr><td>age</td><td>Age in years at the start of cover</td></tr>
+<tr><td>dateIn / dateOut</td><td>Cover start and end dates</td></tr>
+<tr><td>certificateSerialNumber</td><td>Insurance certificate serial number</td></tr>
+<tr><td>fetchedByInsurer</td><td>Always <code>false</code> in this list</td></tr></table>
+<div class="note">Page through the results (<code>page=0,1,2…</code> until you have <code>totalPages</code> pages) before running step 3, or run step 3 per page.</div>
+
+<h2>3. Update fetched visitors</h2>
+<p><span class="m patch">PATCH</span><span class="ep">/api/v1/visitors/by-passport/fetched-by-insurer</span></p>
+<p>Confirm which visitors you have received by setting their <code>fetchedByInsurer</code> flag. Accepts a list of passport numbers, so a whole page can be confirmed in one call.</p>
+<h3>Query parameter</h3>
+<table><tr><th>Param</th><th>Required</th><th>Description</th></tr>
+<tr><td>fetchedByInsurer</td><td>yes</td><td><code>true</code> to mark as fetched, <code>false</code> to put them back in the fetch list</td></tr></table>
+<h3>Request body</h3>
+<table><tr><th>Field</th><th>Type</th><th>Required</th><th>Description</th></tr>
+<tr><td>passportNumbers</td><td>string[]</td><td>yes</td><td>Non-empty list of passport numbers (from step 2)</td></tr></table>
+<pre>curl -X PATCH "https://api.inboundtravelhealthinsurance.ke/api/v1/visitors/by-passport/fetched-by-insurer?fetchedByInsurer=true" \
+  -H "Authorization: Bearer &lt;accessToken&gt;" \
+  -H "Content-Type: application/json" \
+  -d '{"passportNumbers":["22FA49181","22FA49182"]}'</pre>
+<h3>Response <code>200</code></h3>
+<pre>{
+  "updated": [
+    { "fullName": "Jane Doe", "passportNumber": "22FA49181", "...": "...", "fetchedByInsurer": true }
+  ],
+  "notFound": ["22FA49182"]
+}</pre>
+<table><tr><th>Field</th><th>Description</th></tr>
+<tr><td>updated</td><td>Visitors that were updated, with their new flag value</td></tr>
+<tr><td>notFound</td><td>Passport numbers that matched no visitor. They do not fail the request.</td></tr></table>
+<p>Duplicate passport numbers in the list are processed once. A missing <code>fetchedByInsurer</code> param or an empty list returns <code>400</code>.</p>
+
+<h2>Errors</h2>
+<table><tr><th>Status</th><th>Meaning</th></tr>
+<tr><td>400</td><td>Missing or invalid parameter or body (e.g. no <code>insurerId</code>, empty <code>passportNumbers</code>)</td></tr>
+<tr><td>401</td><td>Missing, invalid or expired token; or wrong login credentials</td></tr>
+<tr><td>403</td><td>Authenticated but not allowed to use the endpoint</td></tr></table>
+
+<h2>End-to-end example</h2>
+<pre># 1. Authenticate
+TOKEN=$(curl -s -X POST $BASE/api/v1/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"user@insurer.com","password":"********"}' | jq -r .accessToken)
+
+# 2. Fetch visitors not yet fetched
+curl -s "$BASE/api/v1/visitors/by-insurer?insurerId=$INSURER_ID" -H "Authorization: Bearer $TOKEN"
+
+# 3. Confirm the ones you stored
+curl -s -X PATCH "$BASE/api/v1/visitors/by-passport/fetched-by-insurer?fetchedByInsurer=true" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"passportNumbers":["22FA49181"]}'</pre>
+</body></html>
