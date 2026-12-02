@@ -155,4 +155,8 @@ public class Visitor extends BaseEntity {
     /** True once the visitor has been synced to Minet (set by the auto-sync listener and the manual sync API). */
     @Column(nullable = false)
     private boolean sentToMinet = false;
+
+    /** True once the insurer has fetched this visitor; defaults to false. */
+    @Column(nullable = false)
+    private boolean fetchedByInsurer = false;
 }

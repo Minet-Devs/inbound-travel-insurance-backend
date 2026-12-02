@@ -776,6 +776,10 @@ Policy
   separate border events. This endpoint is separate from the general
   `update`/`create` flow since these values are typically recorded later,
   by a border-control integration rather than at KYC onboarding.
+  `GET /api/v1/visitors/by-insurer?insurerId=…` (authenticated; `insurerId` required, else 400;
+  standard `Pageable` params) returns a page of `InsurerVisitorResponse` — `fullName`,
+  `passportNumber`, `dateOfBirth`, `gender`, `nationality`, `age`, `dateIn`, `dateOut`,
+  `certificateSerialNumber`, `fetchedByInsurer`. Read-only: it does not set `fetchedByInsurer`.
   `GET /api/v1/visitors/exempt-nationalities` (public, no auth) returns the exempt
   codes as a sorted plain list (`["BDI","COD","KEN",...]`), read from the same
   `EXEMPT_NATIONALITIES` constant the create/update check uses.
@@ -2110,6 +2114,9 @@ Every newly created visitor is pushed to the Minet system.
 - **Tracking flag:** `Visitor.sentToMinet` (`visitors.sent_to_minet`, boolean, not null,
   default `false`) is reserved for recording a completed sync. The column exists but
   nothing sets it yet.
+- **Insurer fetch flag:** `Visitor.fetchedByInsurer` (`visitors.fetched_by_insurer`, boolean, not null,
+  default `false`; migration `V202612021821` backfills existing rows to `false`) records whether the
+  insurer has fetched the visitor. Nothing sets it yet.
 - **Skipped:** visitors without a `certificateSerialNumber` (only set when the
   visitor is created `ACTIVE`) are not sent; a visitor activated later is not
   synced either.

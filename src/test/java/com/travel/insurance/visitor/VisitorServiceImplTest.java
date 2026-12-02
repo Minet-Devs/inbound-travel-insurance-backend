@@ -6,6 +6,7 @@ import com.travel.insurance.insurer.Insurer;
 import com.travel.insurance.insurer.InsurerRepository;
 import com.travel.insurance.policy.Policy;
 import com.travel.insurance.policy.PolicyService;
+import com.travel.insurance.visitor.dto.InsurerVisitorResponse;
 import com.travel.insurance.visitor.dto.AgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerAgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.CountryVisitorCount;
@@ -443,6 +444,24 @@ class VisitorServiceImplTest {
         assertThat(result.getContent()).hasSize(1);
         assertThat(result.getContent().get(0).insurerId()).isEqualTo(insurerId);
         verify(visitorRepository, never()).findAll(any(Pageable.class));
+    }
+
+    @Test
+    void listByInsurerMapsSummaryFields() {
+        Pageable pageable = PageRequest.of(0, 10);
+        Visitor existing = visitorMapper.toEntity(request);
+        existing.setInsurerId(insurerId);
+        existing.setCertificateSerialNumber("CERT-1");
+        when(visitorRepository.findByInsurerId(insurerId, pageable)).thenReturn(new PageImpl<>(List.of(existing)));
+
+        Page<InsurerVisitorResponse> result = visitorService.listByInsurer(insurerId, pageable);
+
+        assertThat(result.getContent()).hasSize(1);
+        InsurerVisitorResponse row = result.getContent().get(0);
+        assertThat(row.fullName()).isEqualTo(existing.getFullName());
+        assertThat(row.passportNumber()).isEqualTo(existing.getPassportNumber());
+        assertThat(row.certificateSerialNumber()).isEqualTo("CERT-1");
+        assertThat(row.fetchedByInsurer()).isFalse();
     }
 
     @Test
