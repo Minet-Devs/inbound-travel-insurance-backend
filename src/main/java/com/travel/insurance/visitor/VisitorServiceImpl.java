@@ -8,6 +8,7 @@ import com.travel.insurance.insurer.Insurer;
 import com.travel.insurance.insurer.InsurerRepository;
 import com.travel.insurance.policy.Policy;
 import com.travel.insurance.policy.PolicyService;
+import com.travel.insurance.visitor.dto.FetchedByInsurerUpdateResponse;
 import com.travel.insurance.visitor.dto.InsurerVisitorResponse;
 import com.travel.insurance.visitor.dto.AgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerAgeGroupVisitorCount;
@@ -43,6 +44,7 @@ import java.time.DayOfWeek;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -416,11 +418,21 @@ public class VisitorServiceImpl implements VisitorService {
     }
 
     @Override
-    public InsurerVisitorResponse updateFetchedByInsurerByPassportNumber(String passportNumber,
-                                                                         boolean fetchedByInsurer) {
-        Visitor visitor = getEntityByPassportNumber(passportNumber);
-        visitor.setFetchedByInsurer(fetchedByInsurer);
-        return toInsurerResponse(visitor);
+    public FetchedByInsurerUpdateResponse updateFetchedByInsurerByPassportNumbers(
+            List<String> passportNumbers, boolean fetchedByInsurer) {
+        List<InsurerVisitorResponse> updated = new ArrayList<>();
+        List<String> notFound = new ArrayList<>();
+        for (String passportNumber : new LinkedHashSet<>(passportNumbers)) {
+            Optional<Visitor> visitor =
+                    visitorRepository.findByPassportNumberHash(blindIndexService.hmac(passportNumber));
+            if (visitor.isPresent()) {
+                visitor.get().setFetchedByInsurer(fetchedByInsurer);
+                updated.add(toInsurerResponse(visitor.get()));
+            } else {
+                notFound.add(passportNumber);
+            }
+        }
+        return new FetchedByInsurerUpdateResponse(updated, notFound);
     }
 
     private InsurerVisitorResponse toInsurerResponse(Visitor v) {

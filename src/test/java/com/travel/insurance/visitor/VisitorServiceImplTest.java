@@ -6,6 +6,7 @@ import com.travel.insurance.insurer.Insurer;
 import com.travel.insurance.insurer.InsurerRepository;
 import com.travel.insurance.policy.Policy;
 import com.travel.insurance.policy.PolicyService;
+import com.travel.insurance.visitor.dto.FetchedByInsurerUpdateResponse;
 import com.travel.insurance.visitor.dto.InsurerVisitorResponse;
 import com.travel.insurance.visitor.dto.AgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerAgeGroupVisitorCount;
@@ -466,26 +467,39 @@ class VisitorServiceImplTest {
     }
 
     @Test
-    void updateFetchedByInsurerSetsFlagTrueThenFalse() {
-        Visitor existing = visitorMapper.toEntity(request);
-        when(visitorRepository.findByPassportNumberHash(hashOf("P1234567")))
-                .thenReturn(Optional.of(existing));
+    void updateFetchedByInsurerUpdatesAllFoundAndReportsMissing() {
+        Visitor first = visitorMapper.toEntity(request);
+        Visitor second = visitorMapper.toEntity(request);
+        when(visitorRepository.findByPassportNumberHash(hashOf("P1")))
+                .thenReturn(Optional.of(first));
+        when(visitorRepository.findByPassportNumberHash(hashOf("P2")))
+                .thenReturn(Optional.of(second));
+        when(visitorRepository.findByPassportNumberHash(hashOf("UNKNOWN")))
+                .thenReturn(Optional.empty());
 
-        InsurerVisitorResponse marked = visitorService.updateFetchedByInsurerByPassportNumber("P1234567", true);
-        assertThat(marked.fetchedByInsurer()).isTrue();
-        assertThat(existing.isFetchedByInsurer()).isTrue();
+        FetchedByInsurerUpdateResponse result = visitorService.updateFetchedByInsurerByPassportNumbers(
+                List.of("P1", "UNKNOWN", "P2", "P1"), true);
 
-        InsurerVisitorResponse cleared = visitorService.updateFetchedByInsurerByPassportNumber("P1234567", false);
-        assertThat(cleared.fetchedByInsurer()).isFalse();
-        assertThat(existing.isFetchedByInsurer()).isFalse();
+        assertThat(result.updated()).hasSize(2);
+        assertThat(result.updated()).allMatch(InsurerVisitorResponse::fetchedByInsurer);
+        assertThat(result.notFound()).containsExactly("UNKNOWN");
+        assertThat(first.isFetchedByInsurer()).isTrue();
+        assertThat(second.isFetchedByInsurer()).isTrue();
     }
 
     @Test
-    void updateFetchedByInsurerThrowsWhenVisitorUnknown() {
-        when(visitorRepository.findByPassportNumberHash(hashOf("UNKNOWN"))).thenReturn(Optional.empty());
+    void updateFetchedByInsurerCanClearTheFlag() {
+        Visitor existing = visitorMapper.toEntity(request);
+        existing.setFetchedByInsurer(true);
+        when(visitorRepository.findByPassportNumberHash(hashOf("P1")))
+                .thenReturn(Optional.of(existing));
 
-        assertThatThrownBy(() -> visitorService.updateFetchedByInsurerByPassportNumber("UNKNOWN", true))
-                .isInstanceOf(ResourceNotFoundException.class);
+        FetchedByInsurerUpdateResponse result = visitorService.updateFetchedByInsurerByPassportNumbers(
+                List.of("P1"), false);
+
+        assertThat(result.updated().get(0).fetchedByInsurer()).isFalse();
+        assertThat(existing.isFetchedByInsurer()).isFalse();
+        assertThat(result.notFound()).isEmpty();
     }
 
     @Test

@@ -780,9 +780,11 @@ Policy
   standard `Pageable` params) returns a page of `InsurerVisitorResponse` — `fullName`,
   `passportNumber`, `dateOfBirth`, `gender`, `nationality`, `age`, `dateIn`, `dateOut`,
   `certificateSerialNumber`, `fetchedByInsurer`. Only visitors with `fetchedByInsurer = false` are returned (so every row currently shows `false`). This list is read-only.
-  `PATCH /api/v1/visitors/by-passport/fetched-by-insurer?passportNumber=…&fetchedByInsurer=true|false`
-  (both params required, else 400) sets `Visitor.fetchedByInsurer` to the given value (true or false) and
-  returns the updated `InsurerVisitorResponse`; unknown passport → 404.
+  `PATCH /api/v1/visitors/by-passport/fetched-by-insurer?fetchedByInsurer=true|false` with body
+  `{"passportNumbers": ["…", …]}` (query param and a non-empty list both required, else 400) sets
+  `Visitor.fetchedByInsurer` to the given value (true or false) on every matching visitor and returns
+  `{updated: [InsurerVisitorResponse…], notFound: [passportNumber…]}`. Unknown passports do not fail the
+  request — they are listed in `notFound`; duplicates in the input are processed once.
   `GET /api/v1/visitors/exempt-nationalities` (public, no auth) returns the exempt
   codes as a sorted plain list (`["BDI","COD","KEN",...]`), read from the same
   `EXEMPT_NATIONALITIES` constant the create/update check uses.

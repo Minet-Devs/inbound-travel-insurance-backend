@@ -6,6 +6,7 @@ import com.travel.insurance.visitor.dto.AgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerAgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.CountryVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerVisitorCount;
+import com.travel.insurance.visitor.dto.FetchedByInsurerUpdateResponse;
 import com.travel.insurance.visitor.dto.InsurerVisitorResponse;
 import com.travel.insurance.visitor.dto.InsurerVisitorTrendBucket;
 import com.travel.insurance.visitor.dto.TrendPeriod;
@@ -226,31 +227,38 @@ class VisitorControllerTest {
 
     @Test
     @WithMockUser(roles = "ADMIN")
-    void updateFetchedByInsurerReturnsUpdatedVisitor() throws Exception {
-        when(visitorService.updateFetchedByInsurerByPassportNumber("P1234567", true))
-                .thenReturn(new InsurerVisitorResponse(
-                        "Jane Doe", "P1234567", LocalDate.of(1990, 1, 1), Gender.FEMALE, "US", 35,
-                        LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 10), "CERT-1", true));
+    void updateFetchedByInsurerReturnsUpdatedAndNotFound() throws Exception {
+        when(visitorService.updateFetchedByInsurerByPassportNumbers(List.of("P1234567", "UNKNOWN"), true))
+                .thenReturn(new FetchedByInsurerUpdateResponse(
+                        List.of(new InsurerVisitorResponse(
+                                "Jane Doe", "P1234567", LocalDate.of(1990, 1, 1), Gender.FEMALE, "US", 35,
+                                LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 10), "CERT-1", true)),
+                        List.of("UNKNOWN")));
 
         mockMvc.perform(patch("/api/v1/visitors/by-passport/fetched-by-insurer")
                         .with(csrf())
-                        .param("passportNumber", "P1234567")
-                        .param("fetchedByInsurer", "true"))
+                        .param("fetchedByInsurer", "true")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"passportNumbers\":[\"P1234567\",\"UNKNOWN\"]}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.passportNumber").value("P1234567"))
-                .andExpect(jsonPath("$.fetchedByInsurer").value(true));
+                .andExpect(jsonPath("$.updated[0].passportNumber").value("P1234567"))
+                .andExpect(jsonPath("$.updated[0].fetchedByInsurer").value(true))
+                .andExpect(jsonPath("$.notFound[0]").value("UNKNOWN"));
     }
 
     @Test
     @WithMockUser(roles = "ADMIN")
-    void updateFetchedByInsurerRequiresBothParams() throws Exception {
+    void updateFetchedByInsurerRejectsMissingParamOrEmptyList() throws Exception {
         mockMvc.perform(patch("/api/v1/visitors/by-passport/fetched-by-insurer")
                         .with(csrf())
-                        .param("passportNumber", "P1234567"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"passportNumbers\":[\"P1\"]}"))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(patch("/api/v1/visitors/by-passport/fetched-by-insurer")
                         .with(csrf())
-                        .param("fetchedByInsurer", "true"))
+                        .param("fetchedByInsurer", "true")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"passportNumbers\":[]}"))
                 .andExpect(status().isBadRequest());
     }
 
