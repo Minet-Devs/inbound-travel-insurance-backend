@@ -928,6 +928,9 @@ Policy
   - Conversion: an inpatient pre-auth converts to a claim only from `DISCHARGE_APPROVED`; outpatient/untyped
     still from `APPROVED`/`PARTIALLY_APPROVED`. `DISCHARGE_APPROVED` counts as approved on the dashboard and in
     the by-insurer / top-provider distributions.
+  - Legacy rows: `V202612021950__legacy_inpatient_preauths_discharged.sql` moves inpatient pre-auths that
+    were `APPROVED`/`PARTIALLY_APPROVED` before the discharge journey to `DISCHARGE_APPROVED` (they were final
+    approvals under the old flow), so they stay convertible. One-time; new approvals use request/approve.
   - `PreauthorizationEnhancementResponse` gains `discharge` and `note`.
   - `PreauthorizationResponse.enhancements` lists rounds oldest first, each with its items (decision,
     approvedAmount, decisionComment, roundNumber); `preauthorizationItems` stays as all lines flattened.
