@@ -4,6 +4,8 @@ import com.travel.insurance.visitor.dto.AgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.CountryVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerAgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerVisitorCount;
+import com.travel.insurance.visitor.dto.FetchedByInsurerUpdateRequest;
+import com.travel.insurance.visitor.dto.FetchedByInsurerUpdateResponse;
 import com.travel.insurance.visitor.dto.InsurerVisitorResponse;
 import com.travel.insurance.visitor.dto.InsurerVisitorTrendBucket;
 import com.travel.insurance.visitor.dto.TrendPeriod;
@@ -153,10 +155,11 @@ public class VisitorController {
     }
 
     @PatchMapping("/by-passport/fetched-by-insurer")
-    public ResponseEntity<InsurerVisitorResponse> updateFetchedByInsurer(
-            @RequestParam String passportNumber, @RequestParam boolean fetchedByInsurer) {
-        return ResponseEntity.ok(visitorService.updateFetchedByInsurerByPassportNumber(
-                passportNumber, fetchedByInsurer));
+    public ResponseEntity<FetchedByInsurerUpdateResponse> updateFetchedByInsurer(
+            @RequestParam boolean fetchedByInsurer,
+            @Valid @RequestBody FetchedByInsurerUpdateRequest request) {
+        return ResponseEntity.ok(visitorService.updateFetchedByInsurerByPassportNumbers(
+                request.passportNumbers(), fetchedByInsurer));
     }
 
     @DeleteMapping("/{id}")
