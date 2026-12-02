@@ -152,6 +152,13 @@ public class VisitorController {
                 visitorService.updateEntryExitByPassportNumber(passportNumber, entryExitUpdate));
     }
 
+    @PatchMapping("/by-passport/fetched-by-insurer")
+    public ResponseEntity<InsurerVisitorResponse> updateFetchedByInsurer(
+            @RequestParam String passportNumber, @RequestParam boolean fetchedByInsurer) {
+        return ResponseEntity.ok(visitorService.updateFetchedByInsurerByPassportNumber(
+                passportNumber, fetchedByInsurer));
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID id) {
         visitorService.delete(id);
