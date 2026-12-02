@@ -13,6 +13,7 @@ import com.travel.insurance.claim.dto.ConvertInvoiceRequest;
 import com.travel.insurance.claim.dto.ConvertPreauthorizationRequest;
 import com.travel.insurance.claim.dto.InsurerClaimDistribution;
 import com.travel.insurance.claim.dto.ServiceProviderClaimDistribution;
+import com.travel.insurance.common.domain.VisitType;
 import com.travel.insurance.common.exception.ResourceNotFoundException;
 import com.travel.insurance.common.messaging.EventPublisher;
 import com.travel.insurance.common.service.CurrencyConversionService;
@@ -153,9 +154,12 @@ public class ClaimServiceImpl implements ClaimService {
     public ClaimResponse createFromPreauthorization(UUID preauthorizationId, ConvertPreauthorizationRequest request) {
         PreauthorizationResponse preauth = preauthorizationService.getById(preauthorizationId);
         assertProviderOwns(preauth);
-        if (!preauth.status().isConvertibleToClaim()) {
-            throw new IllegalStateException(
-                    "Only APPROVED or PARTIALLY_APPROVED pre-authorizations can be converted to a claim: " + preauth.status());
+        if (!preauth.status().isConvertibleToClaim(preauth.visitType())) {
+            throw new IllegalStateException(preauth.visitType() == VisitType.INPATIENT
+                    ? "An inpatient pre-authorization can be converted to a claim once its discharge is approved: "
+                            + preauth.status()
+                    : "Only APPROVED or PARTIALLY_APPROVED pre-authorizations can be converted to a claim: "
+                            + preauth.status());
         }
         if (Boolean.TRUE.equals(preauth.convertedToClaim())) {
             throw new IllegalStateException("Pre-authorization has already been converted to a claim");

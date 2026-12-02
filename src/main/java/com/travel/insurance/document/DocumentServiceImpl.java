@@ -150,7 +150,7 @@ public class DocumentServiceImpl implements DocumentService {
             case PREAUTHORIZATION -> {
                 Preauthorization preauth = preauthorizationService.getEntityById(id);
                 yield new Owner(type, id, preauth.getServiceProviderId(),
-                        preauth.getStatus() == PreauthorizationStatus.PENDING);
+                        preauth.getStatus().acceptsDocuments(preauth.getVisitType()));
             }
         };
         AuthenticatedUser user = SecurityUtils.currentUser().orElse(null);

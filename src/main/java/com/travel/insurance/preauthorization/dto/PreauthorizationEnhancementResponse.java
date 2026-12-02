@@ -18,6 +18,10 @@ public record PreauthorizationEnhancementResponse(
         Instant decidedAt,
         Instant createdDate,
         UUID createdBy,
-        List<PreauthorizationItemResponse> items
+        List<PreauthorizationItemResponse> items,
+        /** True for an inpatient discharge request round. */
+        boolean discharge,
+        /** The provider's note on the round (e.g. discharge summary). */
+        String note
 ) {
 }

@@ -4,6 +4,7 @@ import com.travel.insurance.preauthorization.dto.InsurerPreauthorizationDistribu
 import com.travel.insurance.preauthorization.dto.PreauthorizationDashboardSummary;
 import com.travel.insurance.preauthorization.dto.ServiceProviderPreauthorizationDistribution;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDecisionRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationDischargeRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationListSummary;
 import com.travel.insurance.preauthorization.dto.PreauthorizationSearchCriteria;
@@ -113,12 +114,27 @@ public class PreauthorizationController {
                 .body(csv);
     }
 
-    /** Owning provider sends more services for an INCOMPLETE pre-auth; it goes back to PENDING. */
+    /**
+     * More services for an INCOMPLETE pre-auth; it goes back to PENDING. Provider users only for their own
+     * facility; ADMIN / CONTACT_CENTER act on a provider's behalf (e.g. the Minet provider portal's
+     * shared service account).
+     */
     @PostMapping("/{id}/enhancements")
-    @PreAuthorize("hasRole('PROVIDER_USER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'PROVIDER_USER', 'CONTACT_CENTER')")
     public ResponseEntity<PreauthorizationResponse> submitEnhancement(
             @PathVariable UUID id, @Valid @RequestBody PreauthorizationEnhancementRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(preauthorizationService.submitEnhancement(id, request));
+    }
+
+    /**
+     * Inpatient discharge request for an admitted stay (final services, discharge date, note). Same callers
+     * as enhancements; the approver then reviews it through {@code POST /{id}/decision}.
+     */
+    @PostMapping("/{id}/discharge")
+    @PreAuthorize("hasAnyRole('ADMIN', 'PROVIDER_USER', 'CONTACT_CENTER')")
+    public ResponseEntity<PreauthorizationResponse> requestDischarge(
+            @PathVariable UUID id, @Valid @RequestBody PreauthorizationDischargeRequest request) {
+        return ResponseEntity.ok(preauthorizationService.requestDischarge(id, request));
     }
 
     @PutMapping("/{id}")

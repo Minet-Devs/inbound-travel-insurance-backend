@@ -16,6 +16,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -176,6 +178,41 @@ class DocumentServiceImplTest {
 
         verify(documentStorage).put(eq("preauthorization/%s/%s".formatted(preauthId, response.id())),
                 any(InputStream.class), anyLong(), anyString());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PreauthorizationStatus.class, names = {"PENDING", "INCOMPLETE", "DISCHARGE_REQUESTED"})
+    void preauthorizationAcceptsDocumentsWhileAwaitingDecisionOrIncomplete(PreauthorizationStatus status) {
+        authenticateAs("ADMIN");
+        UUID preauthId = UUID.randomUUID();
+        Preauthorization preauth = new Preauthorization();
+        preauth.setServiceProviderId(providerId);
+        preauth.setStatus(status);
+        when(preauthorizationService.getEntityById(preauthId)).thenReturn(preauth);
+        stubInsertInsideTransaction();
+
+        DocumentResponse response = documentService.upload(
+                DocumentOwnerType.PREAUTHORIZATION, preauthId, DocumentType.MEDICAL_REPORT, null, twoPdfs());
+
+        assertThat(response.id()).isNotNull();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PreauthorizationStatus.class, names = {"PENDING", "INCOMPLETE", "DISCHARGE_REQUESTED"},
+            mode = EnumSource.Mode.EXCLUDE)
+    void preauthorizationRejectsDocumentsOnceDecided(PreauthorizationStatus status) {
+        authenticateAs("ADMIN");
+        UUID preauthId = UUID.randomUUID();
+        Preauthorization preauth = new Preauthorization();
+        preauth.setServiceProviderId(providerId);
+        preauth.setStatus(status);
+        when(preauthorizationService.getEntityById(preauthId)).thenReturn(preauth);
+
+        assertThatThrownBy(() -> documentService.upload(
+                DocumentOwnerType.PREAUTHORIZATION, preauthId, DocumentType.MEDICAL_REPORT, null, twoPdfs()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("pre-authorization");
+        verifyNoInteractions(documentStorage);
     }
 
     @Test

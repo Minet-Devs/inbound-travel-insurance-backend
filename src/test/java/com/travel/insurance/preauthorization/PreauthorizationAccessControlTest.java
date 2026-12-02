@@ -194,11 +194,10 @@ class PreauthorizationAccessControlTest {
                 new PreauthorizationItemRequest("Physiotherapy", BigDecimal.ONE, BigDecimal.TEN, BigDecimal.TEN, null))));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"ADMIN", "CONTACT_CENTER", "INSURER_USER"})
-    void onlyProvidersCanSubmitEnhancement(String role) throws Exception {
+    @Test
+    @WithMockUser(roles = "INSURER_USER")
+    void insurerCannotSubmitEnhancement() throws Exception {
         mockMvc.perform(post("/api/v1/preauthorizations/{id}/enhancements", preauthorizationId)
-                        .with(user("someone").roles(role))
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(enhancementBody()))
@@ -206,13 +205,54 @@ class PreauthorizationAccessControlTest {
         verify(preauthorizationService, never()).submitEnhancement(any(), any());
     }
 
-    @Test
-    @WithMockUser(roles = "PROVIDER_USER")
-    void providerCanSubmitEnhancement() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"PROVIDER_USER", "ADMIN", "CONTACT_CENTER"})
+    void providerAdminAndContactCenterCanSubmitEnhancement(String role) throws Exception {
         mockMvc.perform(post("/api/v1/preauthorizations/{id}/enhancements", preauthorizationId)
+                        .with(user("someone").roles(role))
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(enhancementBody()))
                 .andExpect(status().isCreated());
+    }
+
+    private static final String DISCHARGE_BODY = """
+            {"dischargeDate": "2026-11-25", "note": "Stable",
+             "preauthorizationItems": [{"description": "Discharge medication", "quantity": 1,
+                                        "unitPrice": 80, "amount": 80}]}
+            """;
+
+    @Test
+    @WithMockUser(roles = "INSURER_USER")
+    void insurerCannotRequestDischarge() throws Exception {
+        mockMvc.perform(post("/api/v1/preauthorizations/{id}/discharge", preauthorizationId)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(DISCHARGE_BODY))
+                .andExpect(status().isForbidden());
+        verify(preauthorizationService, never()).requestDischarge(any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PROVIDER_USER", "ADMIN", "CONTACT_CENTER"})
+    void providerAdminAndContactCenterCanRequestDischarge(String role) throws Exception {
+        mockMvc.perform(post("/api/v1/preauthorizations/{id}/discharge", preauthorizationId)
+                        .with(user("someone").roles(role))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(DISCHARGE_BODY))
+                .andExpect(status().isOk());
+        verify(preauthorizationService).requestDischarge(any(), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "PROVIDER_USER")
+    void dischargeRequestNeedsADischargeDate() throws Exception {
+        mockMvc.perform(post("/api/v1/preauthorizations/{id}/discharge", preauthorizationId)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"note\": \"no date\"}"))
+                .andExpect(status().isBadRequest());
+        verify(preauthorizationService, never()).requestDischarge(any(), any());
     }
 }
