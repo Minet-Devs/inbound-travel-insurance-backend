@@ -181,8 +181,8 @@ class DocumentServiceImplTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = PreauthorizationStatus.class, names = {"PENDING", "INCOMPLETE"})
-    void preauthorizationAcceptsDocumentsWhilePendingOrIncomplete(PreauthorizationStatus status) {
+    @EnumSource(value = PreauthorizationStatus.class, names = {"PENDING", "INCOMPLETE", "DISCHARGE_REQUESTED"})
+    void preauthorizationAcceptsDocumentsWhileAwaitingDecisionOrIncomplete(PreauthorizationStatus status) {
         authenticateAs("ADMIN");
         UUID preauthId = UUID.randomUUID();
         Preauthorization preauth = new Preauthorization();
@@ -198,7 +198,7 @@ class DocumentServiceImplTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = PreauthorizationStatus.class, names = {"PENDING", "INCOMPLETE"},
+    @EnumSource(value = PreauthorizationStatus.class, names = {"PENDING", "INCOMPLETE", "DISCHARGE_REQUESTED"},
             mode = EnumSource.Mode.EXCLUDE)
     void preauthorizationRejectsDocumentsOnceDecided(PreauthorizationStatus status) {
         authenticateAs("ADMIN");

@@ -109,7 +109,9 @@ public class PreauthorizationMapper {
                 round.getDecidedAt(),
                 round.getCreatedDate(),
                 round.getCreatedBy(),
-                items.stream().map(item -> toItemResponse(item, round.getRoundNumber())).toList()
+                items.stream().map(item -> toItemResponse(item, round.getRoundNumber())).toList(),
+                round.isDischarge(),
+                round.getNote()
         );
     }
 

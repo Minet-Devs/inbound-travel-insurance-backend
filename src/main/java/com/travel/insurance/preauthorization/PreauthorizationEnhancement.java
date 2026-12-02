@@ -56,6 +56,15 @@ public class PreauthorizationEnhancement extends BaseEntity {
     @Column(name = "decided_at")
     private Instant decidedAt;
 
+    /** True for an inpatient's discharge request round (its lines are the final services, if any). */
+    @Column(name = "is_discharge", nullable = false)
+    private boolean discharge;
+
+    /** The provider's note on this round (e.g. the discharge summary). */
+    @Convert(converter = EncryptedStringConverter.class)
+    @Column(name = "note", columnDefinition = "text")
+    private String note;
+
     public boolean isDecided() {
         return decidedAt != null;
     }

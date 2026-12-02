@@ -249,7 +249,8 @@ com.travel.insurance/
 │   │                                       # serviceProviderId, requestedAmount,
 │   │                                       # approvedAmount, visitType (optional) — the raw ask, decided via
 │   │                                       # PENDING/APPROVED/PARTIALLY_APPROVED/INCOMPLETE/
-│   │                                       # REJECTED; requestedAmount/approvedAmount are
+│   │                                       # REJECTED (+ DISCHARGE_REQUESTED/DISCHARGE_APPROVED
+│   │                                       # for inpatient stays); requestedAmount/approvedAmount are
 │   │                                       # totals over all rounds
 │   ├── PreauthorizationEnhancement.java    # One submission ROUND: preauthorizationId (plain
 │   │                                       # UUID column, no JPA relation), roundNumber
@@ -264,7 +265,10 @@ com.travel.insurance/
 │   │                                       # decisionComment (null while undecided)
 │   ├── PreauthorizationItemDecision.java   # Enum: APPROVED, DECLINED
 │   ├── PreauthorizationStatus.java         # Enum: PENDING, APPROVED, PARTIALLY_APPROVED,
-│   │                                       #       INCOMPLETE, REJECTED, EXPIRED;
+│   │                                       #       INCOMPLETE, REJECTED, EXPIRED, DISCHARGE_REQUESTED,
+│   │                                       #       DISCHARGE_APPROVED; rules take the visitType
+│   │                                       #       (isConvertibleToClaim/acceptsEnhancement/
+│   │                                       #       acceptsDocuments/isAdmitted/isAwaitingDecision);
 │   │                                       #       isConvertibleToClaim() = APPROVED or
 │   │                                       #       PARTIALLY_APPROVED
 │   ├── PreauthorizationSpecifications.java # Filter building blocks for the list
@@ -865,6 +869,24 @@ Policy
     to the pre-auth's `requestedAmount`; status returns to `PENDING`. A pre-auth with no enhancement rows
     (legacy / offline approval) first gets a synthetic round 1 from its stored request/decision.
   - `PUT /{id}` now replaces only the latest round's lines (earlier rounds are history).
+- **Inpatient admission and discharge** (migration `V202612021406__preauthorization_discharge_rounds`, adds
+  `is_discharge` and an encrypted `note` to `preauthorization_enhancements`). For `visitType = INPATIENT`, an
+  `APPROVED` or `PARTIALLY_APPROVED` decision means the patient is admitted (`PreauthorizationStatus.isAdmitted`):
+  - While admitted the provider may add services (`POST /{id}/enhancements` → `PENDING`, decided as usual) and
+    documents.
+  - `POST /{id}/discharge` (same roles and provider scoping as enhancements; 200) with
+    `PreauthorizationDischargeRequest` (`dischargeDate` required, not before `treatmentDate` → 400; optional
+    `note`, `medicalServiceId`, `preauthorizationItems` = final services) adds a discharge round
+    (`discharge = true`, `note`), adds its lines to `requestedAmount`, sets the pre-auth's `dischargeDate` and moves
+    it to `DISCHARGE_REQUESTED`. 409 for outpatient/untyped requests or when not admitted.
+  - `POST /{id}/decision` on `DISCHARGE_REQUESTED` accepts only `DISCHARGE_APPROVED` (decides the discharge
+    round's lines like any round and accumulates; declining all of them does not force `REJECTED`) or
+    `PARTIALLY_APPROVED` = send back (reason required, else 400): the round's lines are declined, `dischargeDate`
+    is cleared and earlier approvals stay; the provider can add more and request discharge again.
+  - Conversion: an inpatient pre-auth converts to a claim only from `DISCHARGE_APPROVED`; outpatient/untyped
+    still from `APPROVED`/`PARTIALLY_APPROVED`. `DISCHARGE_APPROVED` counts as approved on the dashboard and in
+    the by-insurer / top-provider distributions.
+  - `PreauthorizationEnhancementResponse` gains `discharge` and `note`.
   - `PreauthorizationResponse.enhancements` lists rounds oldest first, each with its items (decision,
     approvedAmount, decisionComment, roundNumber); `preauthorizationItems` stays as all lines flattened.
   - Migration: drops the one-enhancement-per-preauth unique constraint, adds `round_number` (existing rows =
@@ -1086,7 +1108,8 @@ Policy
   tagged with the pre-auth's); then sets the pre-auth's
   `convertedToClaim`. 400 if the combined line total exceeds `approvedAmount` (fallback
   `requestedAmount`); 409 unless the pre-auth is `APPROVED` or `PARTIALLY_APPROVED` (approved for less than requested;
-  `PreauthorizationStatus.isConvertibleToClaim` — `INCOMPLETE` is not convertible) and not already converted.
+  `PreauthorizationStatus.isConvertibleToClaim` — `INCOMPLETE` is not convertible) — or, for an `INPATIENT`
+  pre-auth, `DISCHARGE_APPROVED` (an admitted stay converts only after discharge) — and not already converted.
   `markPreAuthorizationConvertedToClaim` applies the same rule. After that it publishes
   `PreauthorizationConvertedToClaimEvent(claimId, preauthorizationId)`; the Minet claim sync
   (see *Minet Visitor Sync* → *Claim sync*) listens for it after commit. `Claim.sentToMinet`
@@ -1680,9 +1703,10 @@ with its stack trace by `GlobalExceptionHandler.handleUnexpected` before the gen
 service provider, on every operation including download; out-of-scope owners
 are reported as not found. Documents can be uploaded or deleted only while a
 claim is editable (`OPEN`, `AWAITING_MORE_INFORMATION` or `SUBMITTED`, see
-`ClaimStatus.isEditable()`), or a pre-authorization is `PENDING` or
-`INCOMPLETE` (`PreauthorizationStatus.acceptsDocuments()` — an incomplete
-request can be topped up with supporting documents before it is resubmitted); reads are
+`ClaimStatus.isEditable()`), or a pre-authorization is `PENDING`, `INCOMPLETE`,
+`DISCHARGE_REQUESTED`, or an admitted inpatient stay (`APPROVED`/`PARTIALLY_APPROVED` with `visitType = INPATIENT`)
+(`PreauthorizationStatus.acceptsDocuments(visitType)` — an incomplete request or an ongoing stay can be topped up
+with supporting documents, e.g. a discharge summary); reads are
 always allowed. Delete is limited to ADMIN or the uploader, soft-deletes the
 row, and removes the blob on a best-effort basis (a failure is logged as an
 orphan). There is no separate audit table: upload, download and delete are
