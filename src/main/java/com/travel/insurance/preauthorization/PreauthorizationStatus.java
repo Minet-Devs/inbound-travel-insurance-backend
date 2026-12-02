@@ -16,4 +16,12 @@ public enum PreauthorizationStatus {
     public boolean isConvertibleToClaim() {
         return this == APPROVED || this == PARTIALLY_APPROVED;
     }
+
+    /**
+     * Supporting documents may be added or removed while the request is awaiting a decision (PENDING)
+     * or has been sent back to the provider for more information (INCOMPLETE).
+     */
+    public boolean acceptsDocuments() {
+        return this == PENDING || this == INCOMPLETE;
+    }
 }

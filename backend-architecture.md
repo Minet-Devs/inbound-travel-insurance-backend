@@ -1680,7 +1680,9 @@ with its stack trace by `GlobalExceptionHandler.handleUnexpected` before the gen
 service provider, on every operation including download; out-of-scope owners
 are reported as not found. Documents can be uploaded or deleted only while a
 claim is editable (`OPEN`, `AWAITING_MORE_INFORMATION` or `SUBMITTED`, see
-`ClaimStatus.isEditable()`), or a pre-authorization is `PENDING`; reads are
+`ClaimStatus.isEditable()`), or a pre-authorization is `PENDING` or
+`INCOMPLETE` (`PreauthorizationStatus.acceptsDocuments()` — an incomplete
+request can be topped up with supporting documents before it is resubmitted); reads are
 always allowed. Delete is limited to ADMIN or the uploader, soft-deletes the
 row, and removes the blob on a best-effort basis (a failure is logged as an
 orphan). There is no separate audit table: upload, download and delete are
