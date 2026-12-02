@@ -452,7 +452,7 @@ class VisitorServiceImplTest {
         Visitor existing = visitorMapper.toEntity(request);
         existing.setInsurerId(insurerId);
         existing.setCertificateSerialNumber("CERT-1");
-        when(visitorRepository.findByInsurerId(insurerId, pageable)).thenReturn(new PageImpl<>(List.of(existing)));
+        when(visitorRepository.findByInsurerIdAndFetchedByInsurerFalse(insurerId, pageable)).thenReturn(new PageImpl<>(List.of(existing)));
 
         Page<InsurerVisitorResponse> result = visitorService.listByInsurer(insurerId, pageable);
 
@@ -462,6 +462,30 @@ class VisitorServiceImplTest {
         assertThat(row.passportNumber()).isEqualTo(existing.getPassportNumber());
         assertThat(row.certificateSerialNumber()).isEqualTo("CERT-1");
         assertThat(row.fetchedByInsurer()).isFalse();
+        verify(visitorRepository, never()).findByInsurerId(any(), any());
+    }
+
+    @Test
+    void updateFetchedByInsurerSetsFlagTrueThenFalse() {
+        Visitor existing = visitorMapper.toEntity(request);
+        when(visitorRepository.findByPassportNumberHash(hashOf("P1234567")))
+                .thenReturn(Optional.of(existing));
+
+        InsurerVisitorResponse marked = visitorService.updateFetchedByInsurerByPassportNumber("P1234567", true);
+        assertThat(marked.fetchedByInsurer()).isTrue();
+        assertThat(existing.isFetchedByInsurer()).isTrue();
+
+        InsurerVisitorResponse cleared = visitorService.updateFetchedByInsurerByPassportNumber("P1234567", false);
+        assertThat(cleared.fetchedByInsurer()).isFalse();
+        assertThat(existing.isFetchedByInsurer()).isFalse();
+    }
+
+    @Test
+    void updateFetchedByInsurerThrowsWhenVisitorUnknown() {
+        when(visitorRepository.findByPassportNumberHash(hashOf("UNKNOWN"))).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> visitorService.updateFetchedByInsurerByPassportNumber("UNKNOWN", true))
+                .isInstanceOf(ResourceNotFoundException.class);
     }
 
     @Test

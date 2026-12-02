@@ -46,6 +46,8 @@ public interface VisitorService {
 
     Page<InsurerVisitorResponse> listByInsurer(UUID insurerId, Pageable pageable);
 
+    InsurerVisitorResponse updateFetchedByInsurerByPassportNumber(String passportNumber, boolean fetchedByInsurer);
+
     List<VisitorResponse> listForExport(UUID insurerId, VisitorStatus status,
                                         LocalDate dateFrom, LocalDate dateTo);
 

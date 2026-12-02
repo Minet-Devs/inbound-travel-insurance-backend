@@ -411,10 +411,23 @@ public class VisitorServiceImpl implements VisitorService {
     @Override
     @Transactional(readOnly = true)
     public Page<InsurerVisitorResponse> listByInsurer(UUID insurerId, Pageable pageable) {
-        return visitorRepository.findByInsurerId(insurerId, pageable).map(v -> new InsurerVisitorResponse(
+        return visitorRepository.findByInsurerIdAndFetchedByInsurerFalse(insurerId, pageable)
+                .map(this::toInsurerResponse);
+    }
+
+    @Override
+    public InsurerVisitorResponse updateFetchedByInsurerByPassportNumber(String passportNumber,
+                                                                         boolean fetchedByInsurer) {
+        Visitor visitor = getEntityByPassportNumber(passportNumber);
+        visitor.setFetchedByInsurer(fetchedByInsurer);
+        return toInsurerResponse(visitor);
+    }
+
+    private InsurerVisitorResponse toInsurerResponse(Visitor v) {
+        return new InsurerVisitorResponse(
                 v.getFullName(), v.getPassportNumber(), v.getDateOfBirth(), v.getGender(),
                 v.getNationality(), v.getAge(), v.getDateIn(), v.getDateOut(),
-                v.getCertificateSerialNumber(), v.isFetchedByInsurer()));
+                v.getCertificateSerialNumber(), v.isFetchedByInsurer());
     }
 
     @Override

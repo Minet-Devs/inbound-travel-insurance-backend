@@ -225,6 +225,36 @@ class VisitorControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
+    void updateFetchedByInsurerReturnsUpdatedVisitor() throws Exception {
+        when(visitorService.updateFetchedByInsurerByPassportNumber("P1234567", true))
+                .thenReturn(new InsurerVisitorResponse(
+                        "Jane Doe", "P1234567", LocalDate.of(1990, 1, 1), Gender.FEMALE, "US", 35,
+                        LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 10), "CERT-1", true));
+
+        mockMvc.perform(patch("/api/v1/visitors/by-passport/fetched-by-insurer")
+                        .with(csrf())
+                        .param("passportNumber", "P1234567")
+                        .param("fetchedByInsurer", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.passportNumber").value("P1234567"))
+                .andExpect(jsonPath("$.fetchedByInsurer").value(true));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void updateFetchedByInsurerRequiresBothParams() throws Exception {
+        mockMvc.perform(patch("/api/v1/visitors/by-passport/fetched-by-insurer")
+                        .with(csrf())
+                        .param("passportNumber", "P1234567"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(patch("/api/v1/visitors/by-passport/fetched-by-insurer")
+                        .with(csrf())
+                        .param("fetchedByInsurer", "true"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void getWithoutAuthenticationIsRejected() throws Exception {
         mockMvc.perform(get("/api/v1/visitors/{id}", visitorId))
                 .andExpect(status().isUnauthorized());

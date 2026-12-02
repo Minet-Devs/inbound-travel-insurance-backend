@@ -18,6 +18,8 @@ public interface VisitorRepository extends JpaRepository<Visitor, UUID>, JpaSpec
 
     Page<Visitor> findByInsurerId(UUID insurerId, Pageable pageable);
 
+    Page<Visitor> findByInsurerIdAndFetchedByInsurerFalse(UUID insurerId, Pageable pageable);
+
     Optional<Visitor> findByPassportNumberHash(String passportNumberHash);
 
     Optional<Visitor> findByCertificateSerialNumber(String certificateSerialNumber);
