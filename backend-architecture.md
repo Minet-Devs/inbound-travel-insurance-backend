@@ -927,7 +927,8 @@ Policy
     `preauthorization_items`, and back-fills round 1's decision from already-decided pre-auths.
 - **Pre-authorization list filters**: `GET /api/v1/preauthorizations` binds
   `PreauthorizationSearchCriteria` (all optional: `status`, `q`, `dateFrom`/`dateTo` on created date,
-  `insurerId` (legacy) + `insurerIds`, `serviceProviderIds`; default sort `createdDate,desc`). `q` matches
+  `insurerId` (legacy) + `insurerIds`, `serviceProviderIds`, `passportNumber` (exact, via the passport blind
+  index; unknown passport → empty result); default sort `createdDate,desc`). `q` matches
   passport number (exact), ICD-11 code/title, or a pre-auth id — visitor names are encrypted and not
   searchable. Insurer users are pinned to their own insurer (insurer filters ignored), provider users to
   their own provider. `GET /summary` → `PreauthorizationListSummary {total, countsByStatus (every status),
@@ -1024,9 +1025,7 @@ Policy
   bypassing the scope; an `INSURER_USER` is always restricted to their own
   insurer via `findAllByInsurerId` — the param is ignored, no linked insurer →
   empty page; any other role filters the full table via
-  `findAllByInsurerId`). It also takes an optional `passportNumber` (resolved to a visitor via the
-  passport blind index, `VisitorService.findIdByPassportNumber`; unknown passport → empty page) that
-  narrows within the same role scope via the `findAllByVisitorId…` repository methods.
+  `findAllByInsurerId`).
   `GET /api/v1/preauthorizations/{id}` applies the same
   row scoping: an `INSURER_USER`/`PROVIDER_USER` reading another insurer's /
   service provider's pre-auth gets `AccessDeniedException` (403). Create

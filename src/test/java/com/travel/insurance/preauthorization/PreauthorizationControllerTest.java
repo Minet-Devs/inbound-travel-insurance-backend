@@ -386,12 +386,17 @@ class PreauthorizationControllerTest {
     @Test
     @WithMockUser(roles = "ADMIN")
     void listFiltersByPassportNumber() throws Exception {
-        when(preauthorizationService.list(any(), eq("A1234567"), any()))
+        when(preauthorizationService.search(any(PreauthorizationSearchCriteria.class), any()))
                 .thenReturn(new PageImpl<>(List.of(sampleResponse(PreauthorizationStatus.PENDING))));
 
         mockMvc.perform(get("/api/v1/preauthorizations").param("passportNumber", "A1234567"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(preauthorizationId.toString()));
+
+        ArgumentCaptor<PreauthorizationSearchCriteria> criteria =
+                ArgumentCaptor.forClass(PreauthorizationSearchCriteria.class);
+        verify(preauthorizationService).search(criteria.capture(), any());
+        assertThat(criteria.getValue().passportNumber()).isEqualTo("A1234567");
     }
 
     @Test

@@ -936,7 +936,7 @@ class PreauthorizationServiceImplTest {
         when(preauthorizationRepository.findAll(anySpecification(), eq(pageable)))
                 .thenReturn(new PageImpl<>(List.of(pendingPreauthorization())));
 
-        Page<PreauthorizationResponse> result = preauthorizationService.list(null, null, pageable);
+        Page<PreauthorizationResponse> result = preauthorizationService.list(null, pageable);
 
         assertThat(result.getContent()).hasSize(1);
         assertThat(result.getContent().getFirst().serviceProviderName()).isEqualTo("Aga Khan Hospital");
@@ -961,7 +961,7 @@ class PreauthorizationServiceImplTest {
         authenticateAs(organizationId, "INSURER_USER");
         when(insurerService.findIdByOrganizationId(organizationId)).thenReturn(Optional.empty());
 
-        Page<PreauthorizationResponse> result = preauthorizationService.list(null, null, PageRequest.of(0, 10));
+        Page<PreauthorizationResponse> result = preauthorizationService.list(null, PageRequest.of(0, 10));
 
         assertThat(result.getContent()).isEmpty();
         verify(preauthorizationRepository, never()).findAll(anySpecification(), any(Pageable.class));
@@ -1034,9 +1034,37 @@ class PreauthorizationServiceImplTest {
         when(preauthorizationRepository.findAll(anySpecification(), eq(pageable)))
                 .thenReturn(new PageImpl<>(List.of(pendingPreauthorization())));
 
-        Page<PreauthorizationResponse> result = preauthorizationService.list(null, null, pageable);
+        Page<PreauthorizationResponse> result = preauthorizationService.list(null, pageable);
 
         assertThat(result.getContent()).hasSize(1);
+    }
+
+    @Test
+    void searchByPassportNumberFiltersToThatVisitor() {
+        authenticateAs(UUID.randomUUID(), "ADMIN");
+        Pageable pageable = PageRequest.of(0, 10);
+        when(visitorService.findIdByPassportNumber("A1234567")).thenReturn(Optional.of(visitorId));
+        when(preauthorizationRepository.findAll(anySpecification(), eq(pageable)))
+                .thenReturn(new PageImpl<>(List.of(pendingPreauthorization())));
+
+        Page<PreauthorizationResponse> result = preauthorizationService.search(
+                new PreauthorizationSearchCriteria(null, null, null, null, null, null, null, " A1234567 "), pageable);
+
+        assertThat(result.getContent()).hasSize(1);
+        verify(visitorService).findIdByPassportNumber("A1234567");
+    }
+
+    @Test
+    void searchByUnknownPassportNumberStillQueriesWithAMatchNothingFilter() {
+        authenticateAs(UUID.randomUUID(), "ADMIN");
+        Pageable pageable = PageRequest.of(0, 10);
+        when(visitorService.findIdByPassportNumber("NOPE")).thenReturn(Optional.empty());
+        when(preauthorizationRepository.findAll(anySpecification(), eq(pageable))).thenReturn(Page.empty(pageable));
+
+        Page<PreauthorizationResponse> result = preauthorizationService.search(
+                new PreauthorizationSearchCriteria(null, null, null, null, null, null, null, "NOPE"), pageable);
+
+        assertThat(result.getContent()).isEmpty();
     }
 
     // ---- enhancement rounds and per-line decisions -------------------------------------------------

@@ -26,11 +26,8 @@ public interface PreauthorizationService {
 
     PreauthorizationResponse getById(UUID id);
 
-    /**
-     * Role-scoped list. {@code passportNumber}, when non-blank, narrows it to that visitor's pre-authorizations
-     * (an unknown passport yields an empty page).
-     */
-    Page<PreauthorizationResponse> list(UUID insurerId, String passportNumber, Pageable pageable);
+    /** Role-scoped list, optionally limited to one insurer. */
+    Page<PreauthorizationResponse> list(UUID insurerId, Pageable pageable);
 
     /** Filtered list, scoped to the caller's organization; see {@link PreauthorizationSearchCriteria}. */
     Page<PreauthorizationResponse> search(PreauthorizationSearchCriteria criteria, Pageable pageable);
