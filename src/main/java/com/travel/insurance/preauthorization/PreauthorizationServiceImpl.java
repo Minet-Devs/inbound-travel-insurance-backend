@@ -22,9 +22,17 @@ import com.travel.insurance.preauthorization.dto.InsurerPreauthorizationDistribu
 import com.travel.insurance.preauthorization.dto.OfflineApproval;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDashboardSummary;
 import com.travel.insurance.preauthorization.dto.ServiceProviderPreauthorizationDistribution;
+import com.travel.insurance.icd11.dto.Icd11CodeResponse;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDecisionRequest;
+import com.travel.insurance.common.domain.VisitType;
+import com.travel.insurance.preauthorization.dto.PreauthorizationDischargeRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementResponse;
+import com.travel.insurance.preauthorization.dto.PreauthorizationItemDecisionRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationItemRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationListSummary;
 import com.travel.insurance.preauthorization.dto.PreauthorizationRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationSearchCriteria;
 import com.travel.insurance.preauthorization.dto.PreauthorizationUpdateRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationResponse;
 import com.travel.insurance.serviceprovider.ServiceProviderService;
@@ -33,7 +41,10 @@ import com.travel.insurance.visitor.VisitorService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,6 +59,7 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -55,6 +67,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -65,10 +78,17 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
     private static final Set<PreauthorizationStatus> DECISION_STATUSES = EnumSet.of(
             PreauthorizationStatus.APPROVED,
             PreauthorizationStatus.PARTIALLY_APPROVED,
+            PreauthorizationStatus.INCOMPLETE,
             PreauthorizationStatus.REJECTED);
+    /** A discharge request is approved, or sent back to the admitted (partially approved) stay. */
+    private static final Set<PreauthorizationStatus> DISCHARGE_DECISION_STATUSES = EnumSet.of(
+            PreauthorizationStatus.DISCHARGE_APPROVED,
+            PreauthorizationStatus.PARTIALLY_APPROVED);
+    private static final int MAX_EXPORT_ROWS = 10_000;
 
     private static final Set<PreauthorizationStatus> GRANTED_STATUSES =
-            EnumSet.of(PreauthorizationStatus.APPROVED, PreauthorizationStatus.PARTIALLY_APPROVED);
+            EnumSet.of(PreauthorizationStatus.APPROVED, PreauthorizationStatus.PARTIALLY_APPROVED,
+                    PreauthorizationStatus.DISCHARGE_APPROVED);
     private static final int DEFAULT_TOP_SERVICE_PROVIDERS = 10;
     private static final String OFFLINE_APPROVAL_REASON = "Offline approval (bulk upload)";
 
@@ -132,15 +152,18 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         applyOptionalUpdates(preauthorization, request);
         Preauthorization saved = preauthorizationRepository.save(preauthorization);
 
+        // An edit replaces the latest round's lines; earlier rounds are history and stay untouched.
         PreauthorizationEnhancement enhancement = preauthorizationEnhancementRepository
-                .findByPreauthorizationId(id)
+                .findFirstByPreauthorizationIdOrderByRoundNumberDesc(id)
                 .orElseGet(() -> {
                     PreauthorizationEnhancement created = new PreauthorizationEnhancement();
                     created.setPreauthorizationId(id);
                     return created;
                 });
         enhancement.setMedicalServiceId(request.medicalServiceId());
-        enhancement.setRequestedAmount(request.requestedAmount());
+        enhancement.setRequestedAmount(enhancement.getRoundNumber() > 1
+                ? sumItemAmounts(request.preauthorizationItems())
+                : request.requestedAmount());
         PreauthorizationEnhancement savedEnhancement = preauthorizationEnhancementRepository.save(enhancement);
         preauthorizationItemRepository.deleteAll(
                 preauthorizationItemRepository.findAllByEnhancementId(savedEnhancement.getId()));
@@ -227,15 +250,126 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
 
     @Override
     @Transactional(readOnly = true)
-    public Page<PreauthorizationResponse> list(UUID insurerId, String passportNumber, Pageable pageable) {
-        UUID visitorId = null;
-        if (passportNumber != null && !passportNumber.isBlank()) {
-            visitorId = visitorService.findIdByPassportNumber(passportNumber.trim()).orElse(null);
-            if (visitorId == null) {
-                return Page.empty(pageable);
-            }
+    public Page<PreauthorizationResponse> list(UUID insurerId, Pageable pageable) {
+        return search(PreauthorizationSearchCriteria.byInsurer(insurerId), pageable);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<PreauthorizationResponse> search(PreauthorizationSearchCriteria criteria, Pageable pageable) {
+        DashboardScope scope = resolveDashboardScope();
+        if (scope.empty()) {
+            return Page.empty(pageable);
         }
-        return findScoped(insurerId, visitorId, pageable).map(this::enrich);
+        return preauthorizationRepository.findAll(buildSpecification(criteria, scope), pageable).map(this::enrich);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PreauthorizationListSummary summary(PreauthorizationSearchCriteria criteria) {
+        Map<PreauthorizationStatus, Long> counts = new EnumMap<>(PreauthorizationStatus.class);
+        for (PreauthorizationStatus status : PreauthorizationStatus.values()) {
+            counts.put(status, 0L);
+        }
+        DashboardScope scope = resolveDashboardScope();
+        if (scope.empty()) {
+            return new PreauthorizationListSummary(0, counts, BigDecimal.ZERO, BigDecimal.ZERO);
+        }
+        Specification<Preauthorization> filtered = buildSpecification(criteria.withoutStatus(), scope);
+        counts.putAll(preauthorizationRepository.countByStatus(filtered));
+        long total = counts.values().stream().mapToLong(Long::longValue).sum();
+        if (total == 0) {
+            return new PreauthorizationListSummary(0, counts, BigDecimal.ZERO, BigDecimal.ZERO);
+        }
+        return new PreauthorizationListSummary(total, counts,
+                preauthorizationRepository.sum(filtered, "requestedAmount"),
+                preauthorizationRepository.sum(filtered, "approvedAmount"));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PreauthorizationResponse> listForExport(PreauthorizationSearchCriteria criteria) {
+        return search(criteria, PageRequest.of(0, MAX_EXPORT_ROWS, Sort.by(Sort.Direction.DESC, "createdDate")))
+                .getContent();
+    }
+
+    @Override
+    public PreauthorizationResponse submitEnhancement(UUID id, PreauthorizationEnhancementRequest request) {
+        Preauthorization preauthorization = getEntityById(id);
+        assertVisibleToCurrentUser(preauthorization);
+        if (!preauthorization.getStatus().acceptsEnhancement(preauthorization.getVisitType())) {
+            throw new IllegalStateException("Only an INCOMPLETE pre-authorization or an admitted inpatient can be "
+                    + "enhanced; it is " + preauthorization.getStatus());
+        }
+        openRound(preauthorization, request.medicalServiceId(), request.preauthorizationItems(), false, null);
+        preauthorization.setStatus(PreauthorizationStatus.PENDING);
+        return enrich(preauthorizationRepository.save(preauthorization));
+    }
+
+    @Override
+    public PreauthorizationResponse requestDischarge(UUID id, PreauthorizationDischargeRequest request) {
+        Preauthorization preauthorization = getEntityById(id);
+        assertVisibleToCurrentUser(preauthorization);
+        if (preauthorization.getVisitType() != VisitType.INPATIENT) {
+            throw new IllegalStateException("Only an INPATIENT pre-authorization can be discharged");
+        }
+        if (!preauthorization.getStatus().isAdmitted(preauthorization.getVisitType())) {
+            throw new IllegalStateException("Discharge can only be requested for an approved inpatient stay; it is "
+                    + preauthorization.getStatus());
+        }
+        if (preauthorization.getTreatmentDate() != null
+                && request.dischargeDate().isBefore(preauthorization.getTreatmentDate())) {
+            throw new IllegalArgumentException("Discharge date cannot be before the treatment date");
+        }
+        openRound(preauthorization, request.medicalServiceId(), request.preauthorizationItems(), true,
+                request.note());
+        preauthorization.setDischargeDate(request.dischargeDate());
+        preauthorization.setStatus(PreauthorizationStatus.DISCHARGE_REQUESTED);
+        return enrich(preauthorizationRepository.save(preauthorization));
+    }
+
+    /**
+     * Appends a new round with the given lines (none for a discharge request without final services) and adds
+     * their total to the pre-auth's requested amount.
+     */
+    private void openRound(Preauthorization preauthorization, UUID medicalServiceId,
+                           List<PreauthorizationItemRequest> items, boolean discharge, String note) {
+        if (medicalServiceId != null) {
+            medicalServiceService.getById(medicalServiceId);
+        }
+        UUID id = preauthorization.getId();
+        List<PreauthorizationEnhancement> rounds =
+                preauthorizationEnhancementRepository.findAllByPreauthorizationIdOrderByRoundNumberAsc(id);
+        if (rounds.isEmpty()) {
+            // A pre-auth raised before rounds existed: record its original request as round 1 first.
+            rounds = List.of(preauthorizationEnhancementRepository.save(originalRound(preauthorization)));
+        }
+        BigDecimal roundRequested = sumItemAmounts(items);
+        PreauthorizationEnhancement round = new PreauthorizationEnhancement();
+        round.setPreauthorizationId(id);
+        round.setRoundNumber(rounds.get(rounds.size() - 1).getRoundNumber() + 1);
+        round.setMedicalServiceId(medicalServiceId);
+        round.setRequestedAmount(roundRequested);
+        round.setDischarge(discharge);
+        round.setNote(note);
+        PreauthorizationEnhancement savedRound = preauthorizationEnhancementRepository.save(round);
+        if (items != null && !items.isEmpty()) {
+            saveItems(savedRound.getId(), items);
+        }
+        preauthorization.setRequestedAmount(preauthorization.getRequestedAmount().add(roundRequested));
+    }
+
+    private PreauthorizationEnhancement originalRound(Preauthorization preauthorization) {
+        PreauthorizationEnhancement original = new PreauthorizationEnhancement();
+        original.setPreauthorizationId(preauthorization.getId());
+        original.setRoundNumber(1);
+        original.setRequestedAmount(preauthorization.getRequestedAmount());
+        original.setApprovedAmount(preauthorization.getApprovedAmount());
+        original.setDecisionReason(preauthorization.getDecisionReason());
+        original.setDecidedBy(preauthorization.getDecidedBy());
+        original.setDecidedAt(preauthorization.getDecidedAt() != null
+                ? preauthorization.getDecidedAt() : preauthorization.getUpdatedDate());
+        return original;
     }
 
     @Override
@@ -247,13 +381,33 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
     @Override
     public PreauthorizationResponse decide(UUID id, PreauthorizationDecisionRequest request) {
         Preauthorization preauthorization = getEntityById(id);
-        if (preauthorization.getStatus() != PreauthorizationStatus.PENDING) {
+        if (!preauthorization.getStatus().isAwaitingDecision()) {
             throw new IllegalStateException("Pre-authorization has already been decided");
         }
-        if (!DECISION_STATUSES.contains(request.status())) {
+        boolean dischargeReview = preauthorization.getStatus() == PreauthorizationStatus.DISCHARGE_REQUESTED;
+        if (dischargeReview) {
+            if (!DISCHARGE_DECISION_STATUSES.contains(request.status())) {
+                throw new IllegalArgumentException("A discharge request can only be approved (DISCHARGE_APPROVED) "
+                        + "or sent back (PARTIALLY_APPROVED)");
+            }
+            if (request.status() == PreauthorizationStatus.PARTIALLY_APPROVED
+                    && (request.reason() == null || request.reason().isBlank())) {
+                throw new IllegalArgumentException("A reason is required to send a discharge request back");
+            }
+        } else if (!DECISION_STATUSES.contains(request.status())) {
             throw new IllegalArgumentException("Decision status must be one of " + DECISION_STATUSES);
         }
-        applyDecision(preauthorization, request);
+        List<PreauthorizationEnhancement> rounds =
+                preauthorizationEnhancementRepository.findAllByPreauthorizationIdOrderByRoundNumberAsc(id);
+        PreauthorizationEnhancement round = rounds.isEmpty() ? null : rounds.get(rounds.size() - 1);
+        BigDecimal approvedEarlier = rounds.stream()
+                .filter(r -> r != round && r.getApprovedAmount() != null)
+                .map(PreauthorizationEnhancement::getApprovedAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        List<PreauthorizationItem> items = round != null
+                ? preauthorizationItemRepository.findAllByEnhancementId(round.getId())
+                : List.of();
+        applyDecision(preauthorization, round, items, approvedEarlier, request, dischargeReview);
         Preauthorization saved = preauthorizationRepository.save(preauthorization);
         publishDecided(saved);
         return enrich(saved);
@@ -273,7 +427,8 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         }
         return new PreauthorizationDashboardSummary(
                 counts.values().stream().mapToLong(Long::longValue).sum(),
-                counts.getOrDefault(PreauthorizationStatus.APPROVED, 0L),
+                counts.getOrDefault(PreauthorizationStatus.APPROVED, 0L)
+                        + counts.getOrDefault(PreauthorizationStatus.DISCHARGE_APPROVED, 0L),
                 counts.getOrDefault(PreauthorizationStatus.REJECTED, 0L),
                 counts.getOrDefault(PreauthorizationStatus.PARTIALLY_APPROVED, 0L));
     }
@@ -389,9 +544,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
     public void markPreAuthorizationConvertedToClaim(UUID id) {
         Preauthorization preauthorization = getEntityById(id);
 
-        boolean approved = preauthorization.getStatus() == PreauthorizationStatus.APPROVED
-                || preauthorization.getStatus() == PreauthorizationStatus.PARTIALLY_APPROVED;
-        if (approved && !Boolean.TRUE.equals(preauthorization.getConvertedToClaim())) {
+        if (preauthorization.getStatus().isConvertibleToClaim(preauthorization.getVisitType()) &&!Boolean.TRUE.equals(preauthorization.getConvertedToClaim())) {
             preauthorization.setConvertedToClaim(true);
 
             preauthorizationRepository.save(preauthorization);
@@ -418,37 +571,138 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         Benefit benefit = benefitService.getEntityById(preauthorization.getBenefitId());
         var serviceProvider = serviceProviderService.getById(preauthorization.getServiceProviderId());
 
-        Optional<PreauthorizationEnhancement> enhancement =
-                preauthorizationEnhancementRepository.findByPreauthorizationId(preauthorization.getId());
-        UUID medicalServiceId = enhancement.map(PreauthorizationEnhancement::getMedicalServiceId).orElse(null);
-        String medicalServiceName = medicalServiceId != null
-                ? medicalServiceService.getById(medicalServiceId).name()
-                : null;
-        List<PreauthorizationItem> items = enhancement
-                .map(e -> preauthorizationItemRepository.findAllByEnhancementId(e.getId()))
-                .orElse(List.of());
+        List<PreauthorizationEnhancement> rounds = preauthorizationEnhancementRepository
+                .findAllByPreauthorizationIdOrderByRoundNumberAsc(preauthorization.getId());
+        Map<UUID, List<PreauthorizationItem>> itemsByRound = rounds.isEmpty()
+                ? Map.of()
+                : preauthorizationItemRepository.findAllByEnhancementIdIn(
+                                rounds.stream().map(PreauthorizationEnhancement::getId).toList())
+                        .stream()
+                        .collect(Collectors.groupingBy(PreauthorizationItem::getEnhancementId));
+        Map<UUID, String> medicalServiceNames = new HashMap<>();
+        List<PreauthorizationEnhancementResponse> roundResponses = rounds.stream()
+                .map(round -> preauthorizationMapper.toEnhancementResponse(round,
+                        medicalServiceName(round.getMedicalServiceId(), medicalServiceNames),
+                        itemsByRound.getOrDefault(round.getId(), List.of())))
+                .toList();
+        UUID medicalServiceId = rounds.isEmpty() ? null : rounds.get(0).getMedicalServiceId();
 
         return preauthorizationMapper.toResponse(
                 preauthorization, visitor, icd11Code, benefit, serviceProvider,
-                medicalServiceId, medicalServiceName, items);
+                medicalServiceId, medicalServiceName(medicalServiceId, medicalServiceNames), roundResponses);
     }
 
-    private void applyDecision(Preauthorization preauthorization, PreauthorizationDecisionRequest request) {
-        preauthorization.setStatus(request.status());
+    private String medicalServiceName(UUID medicalServiceId, Map<UUID, String> cache) {
+        if (medicalServiceId == null) {
+            return null;
+        }
+        return cache.computeIfAbsent(medicalServiceId, msId -> medicalServiceService.getById(msId).name());
+    }
+
+    /**
+     * Decides the pending round. With service lines, each line gets its own decision and the round's
+     * approved amount is the sum of the approved lines; without lines, the round is approved as a whole.
+     * The pre-auth's approved amount accumulates over rounds; a REJECTED decision zeroes it. Declining every
+     * line of a pre-auth that has nothing approved from earlier rounds rejects it outright.
+     *
+     * <p>Discharge review: approving decides the discharge round's final lines like any round (declining all of
+     * them does not reject the stay); sending it back declines those lines and clears the requested
+     * discharge date, leaving the earlier approvals in place.
+     */
+    private void applyDecision(Preauthorization preauthorization, PreauthorizationEnhancement round,
+                               List<PreauthorizationItem> items, BigDecimal approvedEarlier,
+                               PreauthorizationDecisionRequest request, boolean dischargeReview) {
+        PreauthorizationStatus status = request.status();
+        BigDecimal roundRequested = round != null ? round.getRequestedAmount() : preauthorization.getRequestedAmount();
+        BigDecimal roundApproved;
+        boolean sentBack = dischargeReview && status == PreauthorizationStatus.PARTIALLY_APPROVED;
+        if (status == PreauthorizationStatus.REJECTED || sentBack) {
+            items.forEach(item -> decline(item, null));
+            roundApproved = BigDecimal.ZERO;
+            if (sentBack) {
+                preauthorization.setDischargeDate(null);
+            }
+        } else if (!items.isEmpty()) {
+            roundApproved = applyItemDecisions(items, request.items());
+            if (!dischargeReview && roundApproved.signum() == 0 && approvedEarlier.signum() == 0) {
+                status = PreauthorizationStatus.REJECTED;
+            }
+        } else {
+            roundApproved = request.approvedAmount() != null ? request.approvedAmount() : roundRequested;
+            if (roundApproved.compareTo(roundRequested) > 0) {
+                throw new IllegalArgumentException("Approved amount cannot exceed requested amount");
+            }
+        }
+        if (!items.isEmpty()) {
+            preauthorizationItemRepository.saveAll(items);
+        }
+
+        Instant now = Instant.now();
+        UUID decidedBy = SecurityUtils.currentUser().map(AuthenticatedUser::userId).orElse(null);
+        preauthorization.setStatus(status);
         preauthorization.setDecisionReason(request.reason());
-        if (request.status() == PreauthorizationStatus.REJECTED) {
-            preauthorization.setApprovedAmount(BigDecimal.ZERO);
-            preauthorization.setApprovedAmountInDollars(toDollars(preauthorization));
-            return;
-        }
-        BigDecimal approved = request.approvedAmount() != null
-                ? request.approvedAmount()
-                : preauthorization.getRequestedAmount();
-        if (approved.compareTo(preauthorization.getRequestedAmount()) > 0) {
-            throw new IllegalArgumentException("Approved amount cannot exceed requested amount");
-        }
-        preauthorization.setApprovedAmount(approved);
+        preauthorization.setApprovedAmount(status == PreauthorizationStatus.REJECTED
+                ? BigDecimal.ZERO
+                : approvedEarlier.add(roundApproved));
         preauthorization.setApprovedAmountInDollars(toDollars(preauthorization));
+        preauthorization.setDecidedAt(now);
+        preauthorization.setDecidedBy(decidedBy);
+        if (round != null) {
+            round.setApprovedAmount(roundApproved);
+            round.setDecisionReason(request.reason());
+            round.setDecidedAt(now);
+            round.setDecidedBy(decidedBy);
+            preauthorizationEnhancementRepository.save(round);
+        }
+    }
+
+    /** Applies one decision per line; every line of the round must be decided exactly once. Returns the sum. */
+    private BigDecimal applyItemDecisions(List<PreauthorizationItem> items,
+                                          List<PreauthorizationItemDecisionRequest> decisions) {
+        if (decisions == null || decisions.isEmpty()) {
+            throw new IllegalArgumentException("Every service line must be decided");
+        }
+        Map<UUID, PreauthorizationItemDecisionRequest> byItem = new HashMap<>();
+        for (PreauthorizationItemDecisionRequest decision : decisions) {
+            if (byItem.put(decision.itemId(), decision) != null) {
+                throw new IllegalArgumentException("Service line decided more than once: " + decision.itemId());
+            }
+        }
+        Set<UUID> itemIds = new HashSet<>();
+        items.forEach(item -> itemIds.add(item.getId()));
+        if (!itemIds.equals(byItem.keySet())) {
+            throw new IllegalArgumentException("Decisions must cover exactly the service lines of the pending round");
+        }
+        BigDecimal total = BigDecimal.ZERO;
+        for (PreauthorizationItem item : items) {
+            PreauthorizationItemDecisionRequest decision = byItem.get(item.getId());
+            if (decision.decision() == PreauthorizationItemDecision.DECLINED) {
+                decline(item, decision.comment());
+                continue;
+            }
+            BigDecimal approved = decision.approvedAmount() != null ? decision.approvedAmount() : item.getAmount();
+            if (approved.compareTo(item.getAmount()) > 0) {
+                throw new IllegalArgumentException(
+                        "Approved amount cannot exceed the line amount: " + item.getDescription());
+            }
+            item.setDecision(PreauthorizationItemDecision.APPROVED);
+            item.setApprovedAmount(approved);
+            item.setDecisionComment(decision.comment());
+            total = total.add(approved);
+        }
+        return total;
+    }
+
+    private static void decline(PreauthorizationItem item, String comment) {
+        item.setDecision(PreauthorizationItemDecision.DECLINED);
+        item.setApprovedAmount(BigDecimal.ZERO);
+        item.setDecisionComment(comment);
+    }
+
+    private static BigDecimal sumItemAmounts(List<PreauthorizationItemRequest> items) {
+        return Optional.ofNullable(items).orElse(List.of()).stream()
+                .map(PreauthorizationItemRequest::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /** approvedAmount * exchangeRate, or null when either is missing. */
@@ -506,44 +760,64 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         visitorService.getEntityById(visitorId);
     }
 
-    private Page<Preauthorization> findScoped(UUID insurerId, UUID visitorId, Pageable pageable) {
-        AuthenticatedUser user = SecurityUtils.currentUser().orElse(null);
-        if (user != null && "PROVIDER_USER".equals(user.role())) {
-            UUID serviceProviderId = serviceProviderService.findIdByOrganizationId(user.organizationId())
-                    .orElse(null);
-            if (serviceProviderId == null) {
-                return Page.empty(pageable);
+    /**
+     * The caller's filters on top of their scope. Insurer users only ever see their own insurer's pre-auths,
+     * whatever insurer filter they pass; provider users only their own service provider's.
+     */
+    private Specification<Preauthorization> buildSpecification(PreauthorizationSearchCriteria criteria,
+                                                               DashboardScope scope) {
+        List<Specification<Preauthorization>> specs = new ArrayList<>();
+        if (scope.insurerId() != null) {
+            specs.add(PreauthorizationSpecifications.attributeEquals("insurerId", scope.insurerId()));
+        } else {
+            Set<UUID> insurerIds = new HashSet<>();
+            if (criteria.insurerId() != null) {
+                insurerIds.add(criteria.insurerId());
             }
-            if (visitorId != null) {
-                return insurerId == null
-                        ? preauthorizationRepository.findAllByVisitorIdAndServiceProviderId(
-                                visitorId, serviceProviderId, pageable)
-                        : preauthorizationRepository.findAllByVisitorIdAndServiceProviderIdAndInsurerId(
-                                visitorId, serviceProviderId, insurerId, pageable);
+            if (criteria.insurerIds() != null) {
+                insurerIds.addAll(criteria.insurerIds());
             }
-            return insurerId == null
-                    ? preauthorizationRepository.findAllByServiceProviderId(serviceProviderId, pageable)
-                    : preauthorizationRepository.findAllByServiceProviderIdAndInsurerId(
-                            serviceProviderId, insurerId, pageable);
-        }
-        if (user != null && "INSURER_USER".equals(user.role())) {
-            // Insurer users only ever see their own insurer's pre-auths, whatever insurerId they pass.
-            UUID ownInsurerId = insurerService.findIdByOrganizationId(user.organizationId()).orElse(null);
-            if (ownInsurerId == null) {
-                return Page.empty(pageable);
+            if (!insurerIds.isEmpty()) {
+                specs.add(PreauthorizationSpecifications.attributeIn("insurerId", insurerIds));
             }
-            return visitorId == null
-                    ? preauthorizationRepository.findAllByInsurerId(ownInsurerId, pageable)
-                    : preauthorizationRepository.findAllByVisitorIdAndInsurerId(visitorId, ownInsurerId, pageable);
         }
-        if (visitorId != null) {
-            return insurerId == null
-                    ? preauthorizationRepository.findAllByVisitorId(visitorId, pageable)
-                    : preauthorizationRepository.findAllByVisitorIdAndInsurerId(visitorId, insurerId, pageable);
+        if (scope.serviceProviderId() != null) {
+            specs.add(PreauthorizationSpecifications.attributeEquals("serviceProviderId", scope.serviceProviderId()));
         }
-        return insurerId == null
-                ? preauthorizationRepository.findAll(pageable)
-                : preauthorizationRepository.findAllByInsurerId(insurerId, pageable);
+        if (criteria.serviceProviderIds() != null && !criteria.serviceProviderIds().isEmpty()) {
+            specs.add(PreauthorizationSpecifications.attributeIn("serviceProviderId", criteria.serviceProviderIds()));
+        }
+        if (criteria.passportNumber() != null && !criteria.passportNumber().isBlank()) {
+            specs.add(visitorService.findIdByPassportNumber(criteria.passportNumber().trim())
+                    .map(visitorId -> PreauthorizationSpecifications.attributeEquals("visitorId", visitorId))
+                    .orElseGet(PreauthorizationSpecifications::matchNothing));
+        }
+        if (criteria.status() != null) {
+            specs.add(PreauthorizationSpecifications.attributeEquals("status", criteria.status()));
+        }
+        if (criteria.dateFrom() != null || criteria.dateTo() != null) {
+            specs.add(PreauthorizationSpecifications.createdBetween(
+                    startOf(criteria.dateFrom()), endOf(criteria.dateTo())));
+        }
+        if (criteria.hasSearch()) {
+            specs.add(searchSpecification(criteria.q().trim()));
+        }
+        return Specification.allOf(specs);
+    }
+
+    /** Resolves free text into ids through the owning features' services; see {@link PreauthorizationSearchCriteria}. */
+    private Specification<Preauthorization> searchSpecification(String q) {
+        List<UUID> ids = new ArrayList<>();
+        try {
+            ids.add(UUID.fromString(q));
+        } catch (IllegalArgumentException notAnId) {
+            // not an id; fall through to the other searches
+        }
+        List<UUID> visitorIds = visitorService.findIdByPassportNumber(q).map(List::of).orElse(List.of());
+        List<UUID> diagnosisIds = icd11CodeService.search(q, PageRequest.of(0, 200)).getContent().stream()
+                .map(Icd11CodeResponse::id)
+                .toList();
+        return PreauthorizationSpecifications.search(ids, visitorIds, diagnosisIds);
     }
 
     /**

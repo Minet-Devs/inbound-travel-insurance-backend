@@ -6,6 +6,10 @@ import com.travel.insurance.preauthorization.dto.OfflineApproval;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDashboardSummary;
 import com.travel.insurance.preauthorization.dto.ServiceProviderPreauthorizationDistribution;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDecisionRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationDischargeRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationListSummary;
+import com.travel.insurance.preauthorization.dto.PreauthorizationSearchCriteria;
 import com.travel.insurance.preauthorization.dto.PreauthorizationRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationUpdateRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationResponse;
@@ -22,11 +26,32 @@ public interface PreauthorizationService {
 
     PreauthorizationResponse getById(UUID id);
 
+    /** Role-scoped list, optionally limited to one insurer. */
+    Page<PreauthorizationResponse> list(UUID insurerId, Pageable pageable);
+
+    /** Filtered list, scoped to the caller's organization; see {@link PreauthorizationSearchCriteria}. */
+    Page<PreauthorizationResponse> search(PreauthorizationSearchCriteria criteria, Pageable pageable);
+
+    /** Status-tab counts and amount totals over the same filters minus {@code status}. */
+    PreauthorizationListSummary summary(PreauthorizationSearchCriteria criteria);
+
+    /** The filtered list for export, newest first, capped at 10,000 rows. */
+    List<PreauthorizationResponse> listForExport(PreauthorizationSearchCriteria criteria);
+
     /**
-     * Role-scoped list. {@code passportNumber}, when non-blank, narrows it to that visitor's pre-authorizations
-     * (an unknown passport yields an empty page).
+     * Adds an enhancement round (more services) to an INCOMPLETE pre-authorization, or to an admitted
+     * inpatient (APPROVED / PARTIALLY_APPROVED), and sends it back for approval: the round's line amounts
+     * are added to the requested amount and the status returns to PENDING. 409 otherwise; a provider user
+     * may only enhance its own facility's pre-auths.
      */
-    Page<PreauthorizationResponse> list(UUID insurerId, String passportNumber, Pageable pageable);
+    PreauthorizationResponse submitEnhancement(UUID id, PreauthorizationEnhancementRequest request);
+
+    /**
+     * Inpatient discharge request for an admitted stay (APPROVED / PARTIALLY_APPROVED): records a discharge
+     * round with any final services and the note, sets the discharge date and moves to DISCHARGE_REQUESTED
+     * for the approver to review. 409 for outpatient or non-admitted requests.
+     */
+    PreauthorizationResponse requestDischarge(UUID id, PreauthorizationDischargeRequest request);
 
     Page<PreauthorizationResponse> listByVisitor(UUID visitorId, Pageable pageable);
 

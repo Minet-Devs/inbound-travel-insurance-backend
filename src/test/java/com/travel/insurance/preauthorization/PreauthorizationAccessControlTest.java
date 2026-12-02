@@ -1,5 +1,13 @@
 package com.travel.insurance.preauthorization;
 
+import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementRequest;
+import com.travel.insurance.preauthorization.dto.PreauthorizationItemRequest;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDashboardSummary;
 import static org.mockito.Mockito.when;
@@ -181,5 +189,72 @@ class PreauthorizationAccessControlTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(createBody()))
                 .andExpect(status().isForbidden());
+    }
+
+    private String enhancementBody() throws Exception {
+        return objectMapper.writeValueAsString(new PreauthorizationEnhancementRequest(null, List.of(
+                new PreauthorizationItemRequest("Physiotherapy", BigDecimal.ONE, BigDecimal.TEN, BigDecimal.TEN, null))));
+    }
+
+    @Test
+    @WithMockUser(roles = "INSURER_USER")
+    void insurerCannotSubmitEnhancement() throws Exception {
+        mockMvc.perform(post("/api/v1/preauthorizations/{id}/enhancements", preauthorizationId)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(enhancementBody()))
+                .andExpect(status().isForbidden());
+        verify(preauthorizationService, never()).submitEnhancement(any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PROVIDER_USER", "ADMIN", "CONTACT_CENTER"})
+    void providerAdminAndContactCenterCanSubmitEnhancement(String role) throws Exception {
+        mockMvc.perform(post("/api/v1/preauthorizations/{id}/enhancements", preauthorizationId)
+                        .with(user("someone").roles(role))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(enhancementBody()))
+                .andExpect(status().isCreated());
+    }
+
+    private static final String DISCHARGE_BODY = """
+            {"dischargeDate": "2026-11-25", "note": "Stable",
+             "preauthorizationItems": [{"description": "Discharge medication", "quantity": 1,
+                                        "unitPrice": 80, "amount": 80}]}
+            """;
+
+    @Test
+    @WithMockUser(roles = "INSURER_USER")
+    void insurerCannotRequestDischarge() throws Exception {
+        mockMvc.perform(post("/api/v1/preauthorizations/{id}/discharge", preauthorizationId)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(DISCHARGE_BODY))
+                .andExpect(status().isForbidden());
+        verify(preauthorizationService, never()).requestDischarge(any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PROVIDER_USER", "ADMIN", "CONTACT_CENTER"})
+    void providerAdminAndContactCenterCanRequestDischarge(String role) throws Exception {
+        mockMvc.perform(post("/api/v1/preauthorizations/{id}/discharge", preauthorizationId)
+                        .with(user("someone").roles(role))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(DISCHARGE_BODY))
+                .andExpect(status().isOk());
+        verify(preauthorizationService).requestDischarge(any(), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "PROVIDER_USER")
+    void dischargeRequestNeedsADischargeDate() throws Exception {
+        mockMvc.perform(post("/api/v1/preauthorizations/{id}/discharge", preauthorizationId)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"note\": \"no date\"}"))
+                .andExpect(status().isBadRequest());
+        verify(preauthorizationService, never()).requestDischarge(any(), any());
     }
 }

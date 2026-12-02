@@ -39,7 +39,6 @@ import com.travel.insurance.policy.Policy;
 import com.travel.insurance.policy.PolicyService;
 import com.travel.insurance.preauthorization.Preauthorization;
 import com.travel.insurance.preauthorization.PreauthorizationService;
-import com.travel.insurance.preauthorization.PreauthorizationStatus;
 import com.travel.insurance.preauthorization.dto.PreauthorizationResponse;
 import com.travel.insurance.procedure.ProcedureService;
 import com.travel.insurance.procedure.dto.ProcedureResponse;
@@ -97,10 +96,6 @@ public class ClaimServiceImpl implements ClaimService {
             ClaimStatus.APPROVED,
             ClaimStatus.PARTIALLY_APPROVED,
             ClaimStatus.REJECTED);
-
-    private static final Set<PreauthorizationStatus> CONVERTIBLE_PREAUTH_STATUSES = EnumSet.of(
-            PreauthorizationStatus.APPROVED,
-            PreauthorizationStatus.PARTIALLY_APPROVED);
 
     private static final Set<ClaimStatus> OPEN_STATUSES = EnumSet.of(
             ClaimStatus.OPEN,
@@ -163,9 +158,12 @@ public class ClaimServiceImpl implements ClaimService {
     public ClaimResponse createFromPreauthorization(UUID preauthorizationId, ConvertPreauthorizationRequest request) {
         PreauthorizationResponse preauth = preauthorizationService.getById(preauthorizationId);
         assertProviderOwns(preauth);
-        if (!CONVERTIBLE_PREAUTH_STATUSES.contains(preauth.status())) {
-            throw new IllegalStateException(
-                    "Only approved pre-authorizations can be converted to a claim: " + preauth.status());
+        if (!preauth.status().isConvertibleToClaim(preauth.visitType())) {
+            throw new IllegalStateException(preauth.visitType() == VisitType.INPATIENT
+                    ? "An inpatient pre-authorization can be converted to a claim once its discharge is approved: "
+                            + preauth.status()
+                    : "Only APPROVED or PARTIALLY_APPROVED pre-authorizations can be converted to a claim: "
+                            + preauth.status());
         }
         if (Boolean.TRUE.equals(preauth.convertedToClaim())) {
             throw new IllegalStateException("Pre-authorization has already been converted to a claim");

@@ -246,19 +246,32 @@ com.travel.insurance/
 │   │                                       # visitorId, icd11CodeId, benefitId,
 │   │                                       # serviceProviderId, requestedAmount,
 │   │                                       # approvedAmount, visitType (optional) — the raw ask, decided via
-│   │                                       # PENDING/APPROVED/PARTIALLY_APPROVED/REJECTED
-│   ├── PreauthorizationEnhancement.java    # preauthorizationId (plain UUID column, no JPA
-│   │                                       # relation — same convention as VisitorBenefit),
-│   │                                       # medicalServiceId, requestedAmount. Exactly one
-│   │                                       # per Preauthorization (unique constraint). No
-│   │                                       # status of its own — it's the itemized billing
-│   │                                       # detail attached to the preauth, not something
-│   │                                       # decided independently
+│   │                                       # PENDING/APPROVED/PARTIALLY_APPROVED/INCOMPLETE/
+│   │                                       # REJECTED (+ DISCHARGE_REQUESTED/DISCHARGE_APPROVED
+│   │                                       # for inpatient stays); requestedAmount/approvedAmount are
+│   │                                       # totals over all rounds
+│   ├── PreauthorizationEnhancement.java    # One submission ROUND: preauthorizationId (plain
+│   │                                       # UUID column, no JPA relation), roundNumber
+│   │                                       # (unique per preauth; 1 = original request),
+│   │                                       # medicalServiceId, requestedAmount, and the
+│   │                                       # round's decision: approvedAmount, decisionReason,
+│   │                                       # decidedBy, decidedAt (null = awaiting decision)
 │   ├── PreauthorizationItem.java           # enhancementId (plain UUID column, no JPA
 │   │                                       # relation), description, quantity, unitPrice,
-│   │                                       # amount, serviceDate
+│   │                                       # amount, serviceDate + per-line decision
+│   │                                       # (APPROVED/DECLINED), approvedAmount,
+│   │                                       # decisionComment (null while undecided)
+│   ├── PreauthorizationItemDecision.java   # Enum: APPROVED, DECLINED
 │   ├── PreauthorizationStatus.java         # Enum: PENDING, APPROVED, PARTIALLY_APPROVED,
-│   │                                       #       REJECTED, EXPIRED
+│   │                                       #       INCOMPLETE, REJECTED, EXPIRED, DISCHARGE_REQUESTED,
+│   │                                       #       DISCHARGE_APPROVED; rules take the visitType
+│   │                                       #       (isConvertibleToClaim/acceptsEnhancement/
+│   │                                       #       acceptsDocuments/isAdmitted/isAwaitingDecision);
+│   │                                       #       isConvertibleToClaim() = APPROVED or
+│   │                                       #       PARTIALLY_APPROVED
+│   ├── PreauthorizationSpecifications.java # Filter building blocks for the list
+│   ├── PreauthorizationRepositoryCustom(Impl).java # countByStatus / sum over a Specification
+│   ├── PreauthorizationCsvWriter.java      # GET /export/csv rendering (BOM, formula-safe)
 │   ├── PreauthorizationMapper.java
 │   ├── 📁 upload/                          # Excel offline-approvals import
 │   │   ├── PreauthorizationExcelParser.java        # Apache POI; "preauth-upload" sheet by header
@@ -268,7 +281,13 @@ com.travel.insurance/
 │       ├── PreauthorizationRequest.java    # embeds medicalServiceId + preauthorizationItems
 │       ├── PreauthorizationItemRequest.java
 │       ├── PreauthorizationItemResponse.java
-│       ├── PreauthorizationDecisionRequest.java   # Approve/reject with amount and reason
+│       ├── PreauthorizationDecisionRequest.java   # status, reason, per-line `items` (or whole-round
+│       │                                          # approvedAmount for a round without lines)
+│       ├── PreauthorizationItemDecisionRequest.java # itemId, decision, approvedAmount, comment
+│       ├── PreauthorizationEnhancementRequest.java  # new round: medicalServiceId, items (non-empty)
+│       ├── PreauthorizationEnhancementResponse.java # one round with its decided/undecided lines
+│       ├── PreauthorizationSearchCriteria.java      # list/summary/export query-param filters
+│       ├── PreauthorizationListSummary.java         # status-tab counts + amount totals
 │       ├── OfflineApproval.java            # One already-approved row from the Excel upload
 │       ├── PreauthorizationUploadResponse.java     # totals + per-row results
 │       ├── PreauthorizationUploadRowResult.java
@@ -862,6 +881,59 @@ Policy
   only runs where `VisitorBenefit` rows are returned; the plain paginated
   `GET /api/v1/visitors` never embeds `visitorBenefits` at all (see above),
   so it is unaffected regardless of claim volume.
+- **Pre-authorization rounds, per-line decisions and INCOMPLETE** (migration
+  `V202612011706__preauthorization_enhancement_rounds`): a pre-auth is decided in rounds. Round 1 is the
+  original request (its `PreauthorizationEnhancement` + items); each later round is an enhancement.
+  - Transitions: `PENDING → APPROVED | PARTIALLY_APPROVED | INCOMPLETE | REJECTED` via
+    `POST /{id}/decision` (`ADMIN`, `INSURER_USER`, `CONTACT_CENTER`; 409 unless `PENDING`);
+    `INCOMPLETE → PENDING` via `POST /{id}/enhancements` (`PROVIDER_USER` for its own provider's pre-auths;
+    `ADMIN` / `CONTACT_CENTER` on a provider's behalf, e.g. the Minet provider portal's shared service account;
+    409 unless `INCOMPLETE`; body `PreauthorizationEnhancementRequest` with ≥1 item; 201). `APPROVED` and
+    `PARTIALLY_APPROVED` convert to a claim; `INCOMPLETE` does not.
+  - Decision: the latest round is the one decided. If it has items, `items` must decide every line exactly
+    once (400 otherwise); an `APPROVED` line defaults to its full `amount` and may not exceed it, a `DECLINED`
+    line is approved at 0. The round's `approvedAmount` is the sum of approved lines; a round without lines
+    uses `approvedAmount` (default: the round's requested amount). The pre-auth's `approvedAmount` is the
+    sum over all decided rounds (accumulates); `REJECTED` declines every line of the round and zeroes the
+    pre-auth's `approvedAmount`. Declining every line when nothing was approved in earlier rounds forces
+    `REJECTED` regardless of the requested status. The decision sets `decidedBy`/`decidedAt` on both the
+    pre-auth and the round.
+  - Enhancement: adds round `max + 1` whose `requestedAmount` is the sum of its line amounts and adds that
+    to the pre-auth's `requestedAmount`; status returns to `PENDING`. A pre-auth with no enhancement rows
+    (legacy / offline approval) first gets a synthetic round 1 from its stored request/decision.
+  - `PUT /{id}` now replaces only the latest round's lines (earlier rounds are history).
+- **Inpatient admission and discharge** (migration `V202612021406__preauthorization_discharge_rounds`, adds
+  `is_discharge` and an encrypted `note` to `preauthorization_enhancements`). For `visitType = INPATIENT`, an
+  `APPROVED` or `PARTIALLY_APPROVED` decision means the patient is admitted (`PreauthorizationStatus.isAdmitted`):
+  - While admitted the provider may add services (`POST /{id}/enhancements` → `PENDING`, decided as usual) and
+    documents.
+  - `POST /{id}/discharge` (same roles and provider scoping as enhancements; 200) with
+    `PreauthorizationDischargeRequest` (`dischargeDate` required, not before `treatmentDate` → 400; optional
+    `note`, `medicalServiceId`, `preauthorizationItems` = final services) adds a discharge round
+    (`discharge = true`, `note`), adds its lines to `requestedAmount`, sets the pre-auth's `dischargeDate` and moves
+    it to `DISCHARGE_REQUESTED`. 409 for outpatient/untyped requests or when not admitted.
+  - `POST /{id}/decision` on `DISCHARGE_REQUESTED` accepts only `DISCHARGE_APPROVED` (decides the discharge
+    round's lines like any round and accumulates; declining all of them does not force `REJECTED`) or
+    `PARTIALLY_APPROVED` = send back (reason required, else 400): the round's lines are declined, `dischargeDate`
+    is cleared and earlier approvals stay; the provider can add more and request discharge again.
+  - Conversion: an inpatient pre-auth converts to a claim only from `DISCHARGE_APPROVED`; outpatient/untyped
+    still from `APPROVED`/`PARTIALLY_APPROVED`. `DISCHARGE_APPROVED` counts as approved on the dashboard and in
+    the by-insurer / top-provider distributions.
+  - `PreauthorizationEnhancementResponse` gains `discharge` and `note`.
+  - `PreauthorizationResponse.enhancements` lists rounds oldest first, each with its items (decision,
+    approvedAmount, decisionComment, roundNumber); `preauthorizationItems` stays as all lines flattened.
+  - Migration: drops the one-enhancement-per-preauth unique constraint, adds `round_number` (existing rows =
+    1, unique with `preauthorization_id`) and round decision columns, per-line decision columns on
+    `preauthorization_items`, and back-fills round 1's decision from already-decided pre-auths.
+- **Pre-authorization list filters**: `GET /api/v1/preauthorizations` binds
+  `PreauthorizationSearchCriteria` (all optional: `status`, `q`, `dateFrom`/`dateTo` on created date,
+  `insurerId` (legacy) + `insurerIds`, `serviceProviderIds`, `passportNumber` (exact, via the passport blind
+  index; unknown passport → empty result); default sort `createdDate,desc`). `q` matches
+  passport number (exact), ICD-11 code/title, or a pre-auth id — visitor names are encrypted and not
+  searchable. Insurer users are pinned to their own insurer (insurer filters ignored), provider users to
+  their own provider. `GET /summary` → `PreauthorizationListSummary {total, countsByStatus (every status),
+  totalRequestedAmount, totalApprovedAmount}` over the same filters minus `status`. `GET /export/csv` →
+  the filtered list as CSV (newest first, ≤10,000 rows, UTF-8 BOM, formula-injection-safe).
 - **Offline-approvals Excel upload**: `POST /api/v1/preauthorizations/upload` (`ADMIN`,
   `CONTACT_CENTER`; multipart `file`, `.xlsx`) imports already-approved pre-authorizations.
   `PreauthorizationExcelParser` reads the `preauth-upload` sheet (else the first sheet), matching
@@ -953,9 +1025,7 @@ Policy
   bypassing the scope; an `INSURER_USER` is always restricted to their own
   insurer via `findAllByInsurerId` — the param is ignored, no linked insurer →
   empty page; any other role filters the full table via
-  `findAllByInsurerId`). It also takes an optional `passportNumber` (resolved to a visitor via the
-  passport blind index, `VisitorService.findIdByPassportNumber`; unknown passport → empty page) that
-  narrows within the same role scope via the `findAllByVisitorId…` repository methods.
+  `findAllByInsurerId`).
   `GET /api/v1/preauthorizations/{id}` applies the same
   row scoping: an `INSURER_USER`/`PROVIDER_USER` reading another insurer's /
   service provider's pre-auth gets `AccessDeniedException` (403). Create
@@ -1078,8 +1148,10 @@ Policy
   requested invoice with its own lines and `totalAmount` (a line without `medicalServiceId` is
   tagged with the pre-auth's); then sets the pre-auth's
   `convertedToClaim`. 400 if the combined line total exceeds `approvedAmount` (fallback
-  `requestedAmount`); 409 unless the pre-auth is `APPROVED`/`PARTIALLY_APPROVED` and not already converted.
-  `markPreAuthorizationConvertedToClaim` accepts both approved statuses. After that it publishes
+  `requestedAmount`); 409 unless the pre-auth is `APPROVED` or `PARTIALLY_APPROVED` (approved for less than requested;
+  `PreauthorizationStatus.isConvertibleToClaim` — `INCOMPLETE` is not convertible) — or, for an `INPATIENT`
+  pre-auth, `DISCHARGE_APPROVED` (an admitted stay converts only after discharge) — and not already converted.
+  `markPreAuthorizationConvertedToClaim` applies the same rule. After that it publishes
   `PreauthorizationConvertedToClaimEvent(claimId, preauthorizationId)`; the Minet claim sync
   (see *Minet Visitor Sync* → *Claim sync*) listens for it after commit. `Claim.sentToMinet`
   (`claims.sent_to_minet`, default false) and `ClaimResponse.sentToMinet` show whether Minet has the claim.
@@ -1689,7 +1761,10 @@ with its stack trace by `GlobalExceptionHandler.handleUnexpected` before the gen
 service provider, on every operation including download; out-of-scope owners
 are reported as not found. Documents can be uploaded or deleted only while a
 claim is editable (`OPEN`, `AWAITING_MORE_INFORMATION` or `SUBMITTED`, see
-`ClaimStatus.isEditable()`), or a pre-authorization is `PENDING`; reads are
+`ClaimStatus.isEditable()`), or a pre-authorization is `PENDING`, `INCOMPLETE`,
+`DISCHARGE_REQUESTED`, or an admitted inpatient stay (`APPROVED`/`PARTIALLY_APPROVED` with `visitType = INPATIENT`)
+(`PreauthorizationStatus.acceptsDocuments(visitType)` — an incomplete request or an ongoing stay can be topped up
+with supporting documents, e.g. a discharge summary); reads are
 always allowed. Delete is limited to ADMIN or the uploader, soft-deletes the
 row, and removes the blob on a best-effort basis (a failure is logged as an
 orphan). There is no separate audit table: upload, download and delete are
