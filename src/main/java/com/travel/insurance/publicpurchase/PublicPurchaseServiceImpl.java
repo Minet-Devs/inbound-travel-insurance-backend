@@ -164,7 +164,9 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
         attempt.setApplicationId(application.getId());
         attempt.setMerchantTransactionId(CellulantCheckoutServiceImpl.newMerchantTransactionId());
         String[] names = splitName(visitor.fullName());
-        String returnUrl = properties.getFrontendUrl() + "/purchase/return?application=" + application.getId();
+        String resultBase = properties.getPublicBaseUrl().replaceAll("/+$", "") + "/api/v1/public/purchase/payment-result/";
+        String successUrl = resultBase + "success";
+        String failUrl = resultBase + "fail";
         String chargeCurrency = properties.getPaymentCurrency().toUpperCase(Locale.ROOT);
         BigDecimal rate = application.getCurrency().equalsIgnoreCase(chargeCurrency) ? BigDecimal.ONE
                 : currencyConversionService.getLiveExchangeRate(application.getCurrency(), chargeCurrency);
@@ -174,7 +176,7 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
         attempt.setExchangeRate(rate);
         var link = cellulantCheckoutService.createCheckoutLink(new CheckoutLinkRequest(
                 chargeAmount, chargeCurrency, application.getReference(),
-                visitor.phoneNumber(), names[0], names[1], visitor.email(), returnUrl, returnUrl,
+                visitor.phoneNumber(), names[0], names[1], visitor.email(), successUrl, failUrl,
                 "Inbound travel medical insurance " + application.getReference(),
                 attempt.getMerchantTransactionId()));
         attempt.setCheckoutUrl(link.paymentUrl());

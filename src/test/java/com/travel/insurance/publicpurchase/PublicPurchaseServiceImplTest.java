@@ -112,7 +112,6 @@ class PublicPurchaseServiceImplTest {
     @BeforeEach
     void setUp() {
         properties.setPolicyId(policyId);
-        properties.setFrontendUrl("https://app.example");
         properties.setPaymentCurrency("USD");
         cellulantProperties.setVerifyCallbacks(true);
         service = new PublicPurchaseServiceImpl(properties, cellulantProperties, applicationRepository,
@@ -561,9 +560,10 @@ class PublicPurchaseServiceImplTest {
         assertThat(link.getValue().msisdn()).isEqualTo("+447700900123");
         assertThat(link.getValue().customerFirstName()).isEqualTo("Jane");
         assertThat(link.getValue().customerLastName()).isEqualTo("Doe");
-        String returnUrl = "https://app.example/purchase/return?application=" + applicationId;
-        assertThat(link.getValue().successRedirectUrl()).isEqualTo(returnUrl);
-        assertThat(link.getValue().failRedirectUrl()).isEqualTo(returnUrl);
+        assertThat(link.getValue().successRedirectUrl()).isEqualTo(
+                "https://api-dev.kenyacares.minet.co.ke/api/v1/public/purchase/payment-result/success");
+        assertThat(link.getValue().failRedirectUrl()).isEqualTo(
+                "https://api-dev.kenyacares.minet.co.ke/api/v1/public/purchase/payment-result/fail");
         ArgumentCaptor<PurchasePaymentAttempt> attempt = ArgumentCaptor.forClass(PurchasePaymentAttempt.class);
         verify(attemptRepository).save(attempt.capture());
         assertThat(attempt.getValue().getApplicationId()).isEqualTo(applicationId);

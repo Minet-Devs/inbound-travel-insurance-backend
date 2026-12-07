@@ -148,7 +148,8 @@ app:
   public-purchase:
     policy-id: ${PUBLIC_PURCHASE_POLICY_ID:}
     policy-ids: ${PUBLIC_PURCHASE_POLICY_IDS:}
-    frontend-url: ${PUBLIC_PURCHASE_FRONTEND_URL:http://localhost:3000}
+    public-base-url: ${PUBLIC_PURCHASE_BASE_URL:https://api-dev.kenyacares.minet.co.ke}
+    app-url: ${PUBLIC_PURCHASE_APP_URL:https://app.inboundtravelhealthinsurance.ke/login}
     adult-premium: ${PUBLIC_PURCHASE_ADULT_PREMIUM:44.00}
     minor-premium: ${PUBLIC_PURCHASE_MINOR_PREMIUM:22.00}
     currency: ${PUBLIC_PURCHASE_CURRENCY:USD}

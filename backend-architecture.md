@@ -2211,6 +2211,8 @@ payment, which triggers the existing certificate email. Contract used by the VMI
   - `GET /api/v1/public/purchase/applications/{id}/payment-status` → `{status: PENDING|PAID|FAILED, reference,
     amount, currency, paymentReference?}`; no personal data. `FAILED` = latest attempt failed or the application expired.
   - `POST /api/v1/public/purchase/payments/callback` — Cellulant's payment notification (not called by the browser).
+  - `GET /api/v1/public/purchase/payment-result/{success|fail}` — static HTML pages the visitor lands on after the Tingg checkout
+    (the success page says the payment is being confirmed; it does not prove payment). Any other outcome → `404`.
     Replies in Tingg's ack format: `183` processed, `180` not processed.
 - **Server-side rules** (`PublicPurchaseServiceImpl.validate`): `KEN` rejected; passport `^[A-Z0-9]{6,12}$` (upper-cased);
   passport expiry ≥ `dateIn` + 6 months; `dateOfBirth` ≥ 1900-01-01 and past; `dateIn` ≥ today (Africa/Nairobi);
@@ -2276,8 +2278,11 @@ payment, which triggers the existing certificate email. Contract used by the VMI
   insurers/policies at all `409` "Public purchase is not configured". `PUBLIC_PURCHASE_POLICY_IDS` (comma-separated) optionally
   restricts the rotation to those policies (`PUBLIC_PURCHASE_POLICY_ID` is the single-policy form). With one candidate there is no
   rotation. Concurrent requests can occasionally pick the same insurer (the counter is not locked).
-- **Config / env vars:** `PUBLIC_PURCHASE_POLICY_IDS` / `PUBLIC_PURCHASE_POLICY_ID` (optional; restrict the round robin, see above), `PUBLIC_PURCHASE_FRONTEND_URL` (post-payment redirect base,
-  `{url}/purchase/return?application={id}`), `PUBLIC_PURCHASE_ADULT_PREMIUM`, `PUBLIC_PURCHASE_MINOR_PREMIUM`,
+- **Config / env vars:** `PUBLIC_PURCHASE_POLICY_IDS` / `PUBLIC_PURCHASE_POLICY_ID` (optional; restrict the round robin, see above), `PUBLIC_PURCHASE_BASE_URL` (public https base URL of this backend, default
+  `https://api-dev.kenyacares.minet.co.ke`; Tingg redirects the visitor to `{base}/api/v1/public/purchase/payment-result/success` or
+  `/fail`, small static HTML pages served by `PaymentResultController`; Tingg's card form returned 403 for an `http://localhost`
+  return URL), `PUBLIC_PURCHASE_APP_URL` (target of the Continue button on those pages, default
+  `https://app.inboundtravelhealthinsurance.ke/login`), `PUBLIC_PURCHASE_ADULT_PREMIUM`, `PUBLIC_PURCHASE_MINOR_PREMIUM`,
   `PUBLIC_PURCHASE_CURRENCY` (price currency), `PUBLIC_PURCHASE_PAYMENT_CURRENCY` (charged currency, default `KES`), `PUBLIC_PURCHASE_APPLICATION_EXPIRY`, `PUBLIC_PURCHASE_EXPIRY_JOB_INTERVAL`,
   `PUBLIC_PURCHASE_ETA_STUB_PAID_PASSPORTS`, plus the `CELLULANT_*` settings above (`CELLULANT_WEBHOOK_URL` must be
   `https://<host>/api/v1/public/purchase/payments/callback`).

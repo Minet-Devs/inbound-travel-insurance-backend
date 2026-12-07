@@ -25,8 +25,14 @@ public class PublicPurchaseProperties {
 
     private UUID policyId;
 
-    /** Base URL of the visitor web app, used for the post-payment redirect. */
-    private String frontendUrl;
+    /**
+     * Public base URL of this backend. Tingg redirects the visitor to the result pages served under it
+     * ({@code /api/v1/public/purchase/payment-result/success|fail}); must be a public https URL.
+     */
+    private String publicBaseUrl = "https://api-dev.kenyacares.minet.co.ke";
+
+    /** Where the "Continue" button on the result pages leads (the visitor web app). */
+    private String appUrl = "https://app.inboundtravelhealthinsurance.ke/login";
 
     private BigDecimal adultPremium = new BigDecimal("44.00");
     private BigDecimal minorPremium = new BigDecimal("22.00");
