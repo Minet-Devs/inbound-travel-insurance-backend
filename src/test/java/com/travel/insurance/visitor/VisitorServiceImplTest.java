@@ -6,6 +6,7 @@ import com.travel.insurance.insurer.Insurer;
 import com.travel.insurance.insurer.InsurerRepository;
 import com.travel.insurance.policy.Policy;
 import com.travel.insurance.policy.PolicyService;
+import com.travel.insurance.visitor.dto.PublicPurchaseDetails;
 import com.travel.insurance.visitor.dto.AgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerAgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerVisitorCount;
@@ -40,6 +41,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -757,5 +759,54 @@ class VisitorServiceImplTest {
                         new AgeGroupVisitorCount("3-17", 0),
                         new AgeGroupVisitorCount("18+", 0),
                         new AgeGroupVisitorCount("Unknown", 0)), 0));
+    }
+    @Test
+    void createPendingForPublicPurchaseSavesPendingVisitorWithoutCertificate() {
+        when(policyService.getEntityById(policyId)).thenReturn(samplePolicy());
+        when(visitorRepository.existsByPassportNumberHash(hashOf("P1234567"))).thenReturn(false);
+        when(visitorRepository.save(any(Visitor.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        VisitorResponse response = visitorService.createPendingForPublicPurchase(request,
+                new PublicPurchaseDetails(LocalDate.of(2031, 1, 1), true, "MRZ-TEXT", "fr"));
+
+        ArgumentCaptor<Visitor> saved = ArgumentCaptor.forClass(Visitor.class);
+        verify(visitorRepository).save(saved.capture());
+        assertThat(response.visitorStatus()).isEqualTo(VisitorStatus.PENDING);
+        assertThat(saved.getValue().getCertificateSerialNumber()).isNull();
+        assertThat(saved.getValue().getSource()).isEqualTo(VisitorSource.PUBLIC_PURCHASE);
+        assertThat(saved.getValue().getPassportExpiryDate()).isEqualTo(LocalDate.of(2031, 1, 1));
+        assertThat(saved.getValue().isPassportVerified()).isTrue();
+        assertThat(saved.getValue().getPassportMrz()).isEqualTo("MRZ-TEXT");
+        assertThat(saved.getValue().getLocale()).isEqualTo("fr");
+        verifyNoInteractions(certificateSerialNumberGenerator);
+        verify(eventPublisher).publishEvent(any(VisitorCreatedEvent.class));
+    }
+
+    @Test
+    void createStillCreatesActiveAdminVisitor() {
+        when(policyService.getEntityById(policyId)).thenReturn(samplePolicy());
+        when(visitorRepository.save(any(Visitor.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        visitorService.create(request);
+
+        ArgumentCaptor<Visitor> saved = ArgumentCaptor.forClass(Visitor.class);
+        verify(visitorRepository).save(saved.capture());
+        assertThat(saved.getValue().getVisitorStatus()).isEqualTo(VisitorStatus.ACTIVE);
+        assertThat(saved.getValue().getSource()).isEqualTo(VisitorSource.ADMIN);
+    }
+
+    @Test
+    void attachPublicPurchaseFilesAndRecordPaymentUpdateTheVisitor() {
+        UUID id = UUID.randomUUID();
+        Visitor visitor = visitorMapper.toEntity(request);
+        when(visitorRepository.findById(id)).thenReturn(Optional.of(visitor));
+
+        visitorService.attachPublicPurchaseFiles(id, "/face", "/bio");
+        visitorService.recordPayment(id, "TINGG-1", new BigDecimal("44.00"));
+
+        assertThat(visitor.getFacePhotoUrl()).isEqualTo("/face");
+        assertThat(visitor.getPassportBioPageUrl()).isEqualTo("/bio");
+        assertThat(visitor.getPaymentReference()).isEqualTo("TINGG-1");
+        assertThat(visitor.getPremiumAmountPaid()).isEqualByComparingTo("44.00");
     }
 }

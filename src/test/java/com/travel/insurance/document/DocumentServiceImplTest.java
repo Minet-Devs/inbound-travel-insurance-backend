@@ -460,4 +460,64 @@ class DocumentServiceImplTest {
         verify(documentRepository, never()).delete(any());
         verify(documentStorage, never()).delete(anyString());
     }
+
+    @Test
+    void storeVisitorFileSavesTheRowAndPutsTheBytesUnderTheVisitor() {
+        stubInsertInsideTransaction();
+        UUID visitorId = UUID.randomUUID();
+        byte[] content = {1, 2, 3};
+
+        DocumentResponse response = documentService.storeVisitorFile(visitorId, DocumentType.FACE_PHOTO,
+                "face-photo.jpg", "image/jpeg", content);
+
+        ArgumentCaptor<Document> saved = ArgumentCaptor.forClass(Document.class);
+        verify(documentRepository).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getOwnerType()).isEqualTo(DocumentOwnerType.VISITOR);
+        assertThat(saved.getValue().getOwnerId()).isEqualTo(visitorId);
+        assertThat(saved.getValue().getDocumentType()).isEqualTo(DocumentType.FACE_PHOTO);
+        assertThat(saved.getValue().getContentType()).isEqualTo("image/jpeg");
+        assertThat(saved.getValue().getSizeBytes()).isEqualTo(3);
+        assertThat(saved.getValue().getSha256()).isEqualTo(
+                "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81");
+        String key = saved.getValue().getStorageKey();
+        assertThat(key).startsWith("visitor/" + visitorId + "/");
+        verify(documentStorage).put(eq(key), any(InputStream.class), eq(3L), eq("image/jpeg"));
+        assertThat(response.ownerType()).isEqualTo(DocumentOwnerType.VISITOR);
+    }
+
+    @Test
+    void storeVisitorFileRemovesTheBlobWhenTheTransactionFails() {
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        when(documentRepository.saveAndFlush(any(Document.class))).thenAnswer(inv -> {
+            Document inserted = inv.getArgument(0);
+            inserted.setId(UUID.randomUUID());
+            return inserted;
+        });
+        doThrow(new DocumentStorageException("disk full", new RuntimeException()))
+                .when(documentStorage).put(anyString(), any(InputStream.class), anyLong(), anyString());
+
+        assertThatThrownBy(() -> documentService.storeVisitorFile(UUID.randomUUID(), DocumentType.FACE_PHOTO,
+                "f.jpg", "image/jpeg", new byte[]{1})).isInstanceOf(DocumentStorageException.class);
+        verify(documentStorage).delete(anyString());
+    }
+
+    @Test
+    void visitorDocumentsAreOnlyReadableByStaff() {
+        UUID id = UUID.randomUUID();
+        Document document = new Document();
+        document.setOwnerType(DocumentOwnerType.VISITOR);
+        document.setOwnerId(UUID.randomUUID());
+        document.setDocumentType(DocumentType.PASSPORT_BIO_PAGE);
+        document.setFilename("passport-bio-page.png");
+        document.setContentType("image/png");
+        document.setStorageKey("visitor/x/y");
+        when(documentRepository.findById(id)).thenReturn(Optional.of(document));
+        when(documentStorage.get("visitor/x/y")).thenReturn(new ByteArrayInputStream(new byte[]{1}));
+
+        authenticateAs("AGENT");
+        assertThatThrownBy(() -> documentService.download(id)).isInstanceOf(AccessDeniedException.class);
+
+        authenticateAs("CONTACT_CENTER");
+        assertThat(documentService.download(id).metadata().filename()).isEqualTo("passport-bio-page.png");
+    }
 }

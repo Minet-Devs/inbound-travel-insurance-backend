@@ -141,6 +141,26 @@ public class Visitor extends BaseEntity {
 
     private String etaReference;
 
+    @Convert(converter = EncryptedLocalDateConverter.class)
+    @Column(columnDefinition = "text")
+    private LocalDate passportExpiryDate;
+
+    /** True when the passport's machine-readable zone was parsed and agreed with the submitted details. */
+    @Column(nullable = false)
+    private boolean passportVerified = false;
+
+    @Convert(converter = EncryptedStringConverter.class)
+    @Column(columnDefinition = "text")
+    private String passportMrz;
+
+    private String passportBioPageUrl;
+
+    private String locale;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 32)
+    private VisitorSource source = VisitorSource.ADMIN;
+
     private Instant entryTimestamp;
 
     private Instant exitTimestamp;

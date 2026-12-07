@@ -133,6 +133,36 @@ app:
     client-id: ${MINET_CLIENT_ID:production-application}
     username: ${MINET_USERNAME:inbound_no_reply@minet.co.ke}
     password: ${MINET_PASSWORD:NAVU42}
+  cellulant:
+    checkout-url: ${CELLULANT_CHECKOUT_URL:https://online.sandbox.tingg.africa/approval/express/checkout}
+    service-code: ${CELLULANT_SERVICE_CODE:}
+    access-key: ${CELLULANT_ACCESS_KEY:}
+    secret-key: ${CELLULANT_SECRET_KEY:}
+    iv-key: ${CELLULANT_IV_KEY:}
+    country-code: ${CELLULANT_COUNTRY_CODE:KE}
+    webhook-url: ${CELLULANT_WEBHOOK_URL:}
+    api-url: ${CELLULANT_API_URL:https://online.sandbox.tingg.africa/approval/checkout-translation-service/custom}
+    client-id: ${CELLULANT_CLIENT_ID:}
+    client-secret: ${CELLULANT_CLIENT_SECRET:}
+    verify-callbacks: ${CELLULANT_VERIFY_CALLBACKS:true}
+  public-purchase:
+    policy-id: ${PUBLIC_PURCHASE_POLICY_ID:}
+    policy-ids: ${PUBLIC_PURCHASE_POLICY_IDS:}
+    frontend-url: ${PUBLIC_PURCHASE_FRONTEND_URL:http://localhost:3000}
+    adult-premium: ${PUBLIC_PURCHASE_ADULT_PREMIUM:44.00}
+    minor-premium: ${PUBLIC_PURCHASE_MINOR_PREMIUM:22.00}
+    currency: ${PUBLIC_PURCHASE_CURRENCY:USD}
+    application-expiry: ${PUBLIC_PURCHASE_APPLICATION_EXPIRY:PT24H}
+    expiry-job-interval: ${PUBLIC_PURCHASE_EXPIRY_JOB_INTERVAL:PT15M}
+    ocr:
+      tesseract-path: ${TESSERACT_PATH:tesseract}
+      timeout: ${PUBLIC_PURCHASE_OCR_TIMEOUT:PT20S}
+      max-scans-per-minute: ${PUBLIC_PURCHASE_OCR_MAX_SCANS_PER_MINUTE:10}
+      max-concurrent: ${PUBLIC_PURCHASE_OCR_MAX_CONCURRENT:2}
+    eta:
+      enforce: ${PUBLIC_PURCHASE_ETA_ENFORCE:false}
+      simulate: ${PUBLIC_PURCHASE_ETA_SIMULATE:true}
+      stub-paid-passports: ${PUBLIC_PURCHASE_ETA_STUB_PAID_PASSPORTS:}
   exchangerate:
     base-url: ${EXCHANGE_RATE_BASE_URL:https://v6.exchangerate-api.com/v6}
     api-key: ${EXCHANGE_RATE_API_KEY:}

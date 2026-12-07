@@ -1,0 +1,79 @@
+package com.travel.insurance.config;
+
+import lombok.Getter;
+import lombok.Setter;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/** Settings for the public visitor self-purchase flow; bound from {@code app.public-purchase.*}. */
+@Getter
+@Setter
+@ConfigurationProperties(prefix = "app.public-purchase")
+public class PublicPurchaseProperties {
+
+    /**
+     * Policies public purchases are shared across, round robin: each new purchase goes to the next policy's insurer,
+     * skipping insurers with no policy tokens left. {@code policyId} is the single-policy form of the same setting.
+     */
+    private List<UUID> policyIds = new ArrayList<>();
+
+    private UUID policyId;
+
+    /** Base URL of the visitor web app, used for the post-payment redirect. */
+    private String frontendUrl;
+
+    private BigDecimal adultPremium = new BigDecimal("44.00");
+    private BigDecimal minorPremium = new BigDecimal("22.00");
+    private String currency = "USD";
+
+    /** How long an unpaid application is kept before it is expired and its quota released. */
+    private Duration applicationExpiry = Duration.ofHours(24);
+
+    private final Eta eta = new Eta();
+
+    /** The configured policies in rotation order: {@code policyIds}, else {@code policyId}, else none. */
+    public List<UUID> configuredPolicyIds() {
+        if (policyIds != null && !policyIds.isEmpty()) {
+            return List.copyOf(policyIds);
+        }
+        return policyId != null ? List.of(policyId) : List.of();
+    }
+
+    private final Ocr ocr = new Ocr();
+
+    @Getter
+    @Setter
+    public static class Eta {
+
+        /** When true a missing eTA blocks the purchase; false (default) records the result but never blocks. */
+        private boolean enforce = false;
+
+        /** When true (default) the stub reports a paid eTA for every passport, for demos until a real source exists. */
+        private boolean simulate = true;
+
+        /** Passport numbers the development stub reports as holding a paid eTA. Empty by default (fails closed). */
+        private List<String> stubPaidPassports = new ArrayList<>();
+    }
+
+    @Getter
+    @Setter
+    public static class Ocr {
+
+        /** The Tesseract executable; installed in the runtime image (see Dockerfile). */
+        private String tesseractPath = "tesseract";
+
+        /** Longest a single Tesseract run may take. */
+        private Duration timeout = Duration.ofSeconds(20);
+
+        /** Passport scans allowed per client IP per minute. */
+        private int maxScansPerMinute = 10;
+
+        /** Tesseract processes allowed to run at once; further scans wait briefly, then get a 503. */
+        private int maxConcurrent = 2;
+    }
+}

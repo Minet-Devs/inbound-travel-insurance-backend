@@ -3,6 +3,7 @@ package com.travel.insurance.visitor;
 import com.travel.insurance.visitor.dto.AgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerAgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerVisitorCount;
+import com.travel.insurance.visitor.dto.PublicPurchaseDetails;
 import com.travel.insurance.visitor.dto.VisitorEntryExitUpdate;
 import com.travel.insurance.visitor.dto.VisitorRequest;
 import com.travel.insurance.visitor.dto.VisitorResponse;
@@ -10,6 +11,7 @@ import com.travel.insurance.visitor.dto.VisitorStatusUpdate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -19,6 +21,18 @@ import java.util.UUID;
 public interface VisitorService {
 
     VisitorResponse create(VisitorRequest request);
+
+    /**
+     * Creates a {@code PENDING} visitor for the public purchase flow: same validation, quota check and
+     * events as {@link #create}, but no certificate until the visitor is activated after payment.
+     */
+    VisitorResponse createPendingForPublicPurchase(VisitorRequest request, PublicPurchaseDetails details);
+
+    /** Records where the public-purchase uploads (face photo, passport bio page) were stored. */
+    void attachPublicPurchaseFiles(UUID id, String facePhotoUrl, String passportBioPageUrl);
+
+    /** Stamps the provider payment reference and the premium actually paid. */
+    void recordPayment(UUID id, String paymentReference, BigDecimal premiumAmountPaid);
 
     VisitorResponse getById(UUID id);
 

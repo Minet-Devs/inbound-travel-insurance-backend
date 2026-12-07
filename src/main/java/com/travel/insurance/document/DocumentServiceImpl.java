@@ -18,11 +18,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
@@ -99,6 +103,41 @@ public class DocumentServiceImpl implements DocumentService {
     }
 
     @Override
+    public DocumentResponse storeVisitorFile(UUID visitorId, DocumentType documentType, String filename,
+                                             String contentType, byte[] content) {
+        Document document = new Document();
+        document.setOwnerType(DocumentOwnerType.VISITOR);
+        document.setOwnerId(visitorId);
+        document.setDocumentType(documentType);
+        document.setFilename(filename);
+        document.setContentType(contentType);
+        document.setPageCount(1);
+        document.setSizeBytes(content.length);
+        document.setSha256(sha256Hex(content));
+        document.setStorageKey(PENDING_STORAGE_KEY);
+
+        String[] storedKey = new String[1];
+        Document saved;
+        try {
+            saved = transactionTemplate.execute(status -> {
+                Document inserted = documentRepository.saveAndFlush(document);
+                String storageKey = "visitor/%s/%s".formatted(visitorId, inserted.getId());
+                storedKey[0] = storageKey;
+                documentStorage.put(storageKey, new ByteArrayInputStream(content), content.length, contentType);
+                inserted.setStorageKey(storageKey);
+                return inserted;
+            });
+        } catch (RuntimeException e) {
+            if (storedKey[0] != null) {
+                deleteBlobQuietly(storedKey[0]);
+            }
+            throw e;
+        }
+        log.info("Visitor file stored id={} visitor={} type={}", saved.getId(), visitorId, documentType);
+        return toResponse(saved);
+    }
+
+    @Override
     public List<DocumentResponse> list(DocumentOwnerType ownerType, UUID ownerId) {
         resolveOwner(ownerType, ownerId);
         return documentRepository.findAllByOwnerTypeAndOwnerIdOrderByCreatedDateAsc(ownerType, ownerId).stream()
@@ -152,6 +191,13 @@ public class DocumentServiceImpl implements DocumentService {
                 yield new Owner(type, id, preauth.getServiceProviderId(),
                         preauth.getStatus().acceptsDocuments(preauth.getVisitType()));
             }
+            case VISITOR -> {
+                // Passport and face images are identity documents: staff only, and read-only through this API.
+                if (!SecurityUtils.hasRole("ADMIN") && !SecurityUtils.hasRole("CONTACT_CENTER")) {
+                    throw new AccessDeniedException("Only staff can access visitor documents");
+                }
+                yield new Owner(type, id, null, false);
+            }
         };
         AuthenticatedUser user = SecurityUtils.currentUser().orElse(null);
         if (user != null && "PROVIDER_USER".equals(user.role())) {
@@ -167,6 +213,14 @@ public class DocumentServiceImpl implements DocumentService {
         if (!owner.mutable()) {
             throw new IllegalStateException("Documents can no longer be changed for this %s in its current status"
                     .formatted(owner.type() == DocumentOwnerType.CLAIM ? "claim" : "pre-authorization"));
+        }
+    }
+
+    private static String sha256Hex(byte[] content) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is not available", e);
         }
     }
 
