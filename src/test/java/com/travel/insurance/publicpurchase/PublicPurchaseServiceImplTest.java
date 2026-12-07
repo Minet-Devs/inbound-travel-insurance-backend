@@ -19,6 +19,8 @@ import com.travel.insurance.publicpurchase.dto.PaymentStatusResponse;
 import com.travel.insurance.publicpurchase.dto.PurchaseApplicationRequest;
 import com.travel.insurance.publicpurchase.dto.PurchaseApplicationResponse;
 import com.travel.insurance.insurer.Insurer;
+import com.travel.insurance.common.exception.ExchangeRateUnavailableException;
+import com.travel.insurance.common.service.CurrencyConversionService;
 import com.travel.insurance.insurer.InsurerService;
 import com.travel.insurance.insurer.dto.InsurerResponse;
 import com.travel.insurance.policy.PolicyService;
@@ -86,6 +88,8 @@ class PublicPurchaseServiceImplTest {
     @Mock
     private CellulantCheckoutService cellulantCheckoutService;
     @Mock
+    private CurrencyConversionService currencyConversionService;
+    @Mock
     private EtaVerificationClient etaClient;
     @Mock
     private MrzVerifier mrzVerifier;
@@ -109,9 +113,10 @@ class PublicPurchaseServiceImplTest {
     void setUp() {
         properties.setPolicyId(policyId);
         properties.setFrontendUrl("https://app.example");
+        properties.setPaymentCurrency("USD");
         cellulantProperties.setVerifyCallbacks(true);
         service = new PublicPurchaseServiceImpl(properties, cellulantProperties, applicationRepository,
-                attemptRepository, visitorService, policyService, insurerService, documentService, cellulantCheckoutService, etaClient,
+                attemptRepository, visitorService, policyService, insurerService, documentService, cellulantCheckoutService, currencyConversionService, etaClient,
                 mrzVerifier, fileValidator, transactionTemplate);
 
         when(transactionTemplate.execute(any())).thenAnswer(
@@ -564,6 +569,88 @@ class PublicPurchaseServiceImplTest {
         assertThat(attempt.getValue().getApplicationId()).isEqualTo(applicationId);
         assertThat(attempt.getValue().getMerchantTransactionId()).isEqualTo(link.getValue().merchantTransactionId());
         assertThat(attempt.getValue().getStatus()).isEqualTo(PaymentAttemptStatus.PENDING);
+    }
+
+    @Test
+    void startPaymentConvertsThePriceAtTheLiveRateIntoThePaymentCurrency() {
+        properties.setPaymentCurrency("kes");
+        PurchaseApplication application = application(PurchaseApplicationStatus.PENDING_PAYMENT);
+        when(applicationRepository.findById(applicationId)).thenReturn(Optional.of(application));
+        when(visitorService.getById(visitorId)).thenReturn(visitorResponse());
+        when(currencyConversionService.getLiveExchangeRate("USD", "KES")).thenReturn(new BigDecimal("129.4321"));
+        when(cellulantCheckoutService.createCheckoutLink(any()))
+                .thenReturn(new CheckoutLinkResponse("tx", "https://pay.example/checkout"));
+
+        var response = service.startPayment(applicationId);
+
+        assertThat(response.chargedAmount()).isEqualByComparingTo("5695.01");
+        ArgumentCaptor<CheckoutLinkRequest> link = ArgumentCaptor.forClass(CheckoutLinkRequest.class);
+        verify(cellulantCheckoutService).createCheckoutLink(link.capture());
+        assertThat(link.getValue().amount()).isEqualByComparingTo("5695.01");
+        assertThat(link.getValue().currencyCode()).isEqualTo("KES");
+        assertThat(response.chargedCurrency()).isEqualTo("KES");
+        assertThat(response.exchangeRate()).isEqualByComparingTo("129.4321");
+        ArgumentCaptor<PurchasePaymentAttempt> attempt = ArgumentCaptor.forClass(PurchasePaymentAttempt.class);
+        verify(attemptRepository).save(attempt.capture());
+        assertThat(attempt.getValue().getAmount()).isEqualByComparingTo("5695.01");
+        assertThat(attempt.getValue().getCurrency()).isEqualTo("KES");
+        assertThat(attempt.getValue().getExchangeRate()).isEqualByComparingTo("129.4321");
+        // The application keeps its USD price.
+        assertThat(application.getAmount()).isEqualByComparingTo("44.00");
+        assertThat(application.getCurrency()).isEqualTo("USD");
+    }
+
+    @Test
+    void startPaymentDoesNotConvertWhenThePaymentCurrencyIsThePriceCurrency() {
+        PurchaseApplication application = application(PurchaseApplicationStatus.PENDING_PAYMENT);
+        when(applicationRepository.findById(applicationId)).thenReturn(Optional.of(application));
+        when(visitorService.getById(visitorId)).thenReturn(visitorResponse());
+        when(cellulantCheckoutService.createCheckoutLink(any()))
+                .thenReturn(new CheckoutLinkResponse("tx", "https://pay.example/checkout"));
+
+        var response = service.startPayment(applicationId);
+
+        assertThat(response.exchangeRate()).isEqualByComparingTo("1");
+        verifyNoInteractions(currencyConversionService);
+    }
+
+    @Test
+    void startPaymentFailsWithoutCreatingACheckoutWhenTheRateIsUnavailable() {
+        properties.setPaymentCurrency("KES");
+        when(applicationRepository.findById(applicationId))
+                .thenReturn(Optional.of(application(PurchaseApplicationStatus.PENDING_PAYMENT)));
+        when(visitorService.getById(visitorId)).thenReturn(visitorResponse());
+        when(currencyConversionService.getLiveExchangeRate("USD", "KES"))
+                .thenThrow(new ExchangeRateUnavailableException("down"));
+
+        assertThatThrownBy(() -> service.startPayment(applicationId))
+                .isInstanceOf(ExchangeRateUnavailableException.class);
+        verifyNoInteractions(cellulantCheckoutService);
+        verify(attemptRepository, never()).save(any());
+    }
+
+    @Test
+    void aConvertedPaymentIsCheckedAgainstTheChargedAmountNotThePrice() {
+        PurchasePaymentAttempt attempt = attempt(PaymentAttemptStatus.PENDING);
+        attempt.setAmount(new BigDecimal("5695.01"));
+        attempt.setCurrency("KES");
+        PurchaseApplication application = lockedApplication(PurchaseApplicationStatus.PENDING_PAYMENT);
+
+        tinggReports(178, "5695.01", "KES");
+        assertThat(service.handleCallback("{}", callback(178)).statusCode()).isEqualTo("183");
+        assertThat(application.getStatus()).isEqualTo(PurchaseApplicationStatus.PAID);
+    }
+
+    @Test
+    void aConvertedPaymentOfThePriceInTheWrongCurrencyIsRejected() {
+        PurchasePaymentAttempt attempt = attempt(PaymentAttemptStatus.PENDING);
+        attempt.setAmount(new BigDecimal("5695.01"));
+        attempt.setCurrency("KES");
+        PurchaseApplication application = lockedApplication(PurchaseApplicationStatus.PENDING_PAYMENT);
+        tinggReports(178, "44.00", "USD");
+
+        assertThat(service.handleCallback("{}", callback(178)).statusCode()).isEqualTo("180");
+        assertThat(application.getStatus()).isEqualTo(PurchaseApplicationStatus.PENDING_PAYMENT);
     }
 
     @Test

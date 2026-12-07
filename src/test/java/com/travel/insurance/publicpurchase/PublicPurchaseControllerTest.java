@@ -165,11 +165,15 @@ class PublicPurchaseControllerTest {
     @Test
     void startPaymentReturnsTheCheckoutUrl() throws Exception {
         when(purchaseService.startPayment(applicationId))
-                .thenReturn(new PaymentStartResponse("https://checkout.tingg.africa/x"));
+                .thenReturn(new PaymentStartResponse("https://checkout.tingg.africa/x", new BigDecimal("5720.00"), "KES",
+                        new BigDecimal("130.00")));
 
         mockMvc.perform(post("/api/v1/public/purchase/applications/{id}/payment", applicationId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.checkoutUrl").value("https://checkout.tingg.africa/x"));
+                .andExpect(jsonPath("$.checkoutUrl").value("https://checkout.tingg.africa/x"))
+                .andExpect(jsonPath("$.chargedAmount").value(5720.00))
+                .andExpect(jsonPath("$.chargedCurrency").value("KES"))
+                .andExpect(jsonPath("$.exchangeRate").value(130.00));
     }
 
     @Test

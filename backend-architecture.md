@@ -2203,8 +2203,14 @@ payment, which triggers the existing certificate email. Contract used by the VMI
     `passportBioPage` (JPEG/PNG/PDF), `facePhoto` (JPEG/PNG), each ≤ 5 MB, type checked by magic bytes.
     → `201 {applicationId, reference (VIS-nnnnnn), status: PENDING_PAYMENT, amount, currency}`.
     Errors: `400` validation, `409` passport already registered, `413` file too large, `415` bad type, `503` eTA down.
-  - `POST /api/v1/public/purchase/applications/{id}/payment` → `{checkoutUrl}`. Amount/currency come from the
-    application. `404` unknown, `409` already paid or expired. Each call creates a new `PurchasePaymentAttempt`.
+  - `POST /api/v1/public/purchase/applications/{id}/payment` → `{checkoutUrl, chargedAmount, chargedCurrency,
+    exchangeRate}`. The price (USD) comes from the application and is **converted at the live rate** (uncached
+    `CurrencyConversionService.getLiveExchangeRate`) into `app.public-purchase.payment-currency` (default `KES`; Tingg only accepts the
+    currencies enabled for the merchant's country, `USD` fails for `KE`) before the checkout link is requested, rounded to 2 dp
+    half-up; the visitor sees `chargedAmount`/`chargedCurrency` at Tingg. Rate source down → `503` and no attempt is created.
+    If payment currency = price currency there is no conversion (rate 1). `404` unknown, `409` already paid or expired. Each call
+    creates a new `PurchasePaymentAttempt` with its own rate; the callback amount check uses that attempt's charged amount/currency
+    (older attempts without them fall back to the application price).
   - `GET /api/v1/public/purchase/applications/{id}/payment-status` → `{status: PENDING|PAID|FAILED, reference,
     amount, currency, paymentReference?}`; no personal data. `FAILED` = latest attempt failed or the application expired.
   - `POST /api/v1/public/purchase/payments/callback` — Cellulant's payment notification (not called by the browser).
@@ -2237,7 +2243,7 @@ payment, which triggers the existing certificate email. Contract used by the VMI
   `locale` and `source` (`ADMIN` default | `PUBLIC_PURCHASE`, enum `VisitorSource`). `PurchaseApplication`
   (`purchase_applications`: `visitorId` (ID only), `reference`, `amount`, `currency`, `status`, `expiresAt`, `paidAt`,
   `paymentReference`) and `PurchasePaymentAttempt` (`purchase_payment_attempts`: `applicationId`, `merchantTransactionId`
-  (unique, sent to Tingg), `status`, `checkoutUrl`, `providerReference`, `rawCallback`). `applicationId` is the
+  (unique, sent to Tingg), `status`, `checkoutUrl`, `providerReference`, `rawCallback`, and the charge: `amount`, `currency`, `exchangeRate`). `applicationId` is the
   application row id and stays stable across retries.
 - **Files:** stored through `DocumentService.storeVisitorFile` as `documents` rows with owner `VISITOR` and type
   `FACE_PHOTO` / `PASSPORT_BIO_PAGE`; `Visitor.facePhotoUrl` / `passportBioPageUrl` hold `/api/v1/documents/{id}/content`.
@@ -2275,7 +2281,7 @@ payment, which triggers the existing certificate email. Contract used by the VMI
   rotation. Concurrent requests can occasionally pick the same insurer (the counter is not locked).
 - **Config / env vars:** `PUBLIC_PURCHASE_POLICY_IDS` / `PUBLIC_PURCHASE_POLICY_ID` (optional; restrict the round robin, see above), `PUBLIC_PURCHASE_FRONTEND_URL` (post-payment redirect base,
   `{url}/purchase/return?application={id}`), `PUBLIC_PURCHASE_ADULT_PREMIUM`, `PUBLIC_PURCHASE_MINOR_PREMIUM`,
-  `PUBLIC_PURCHASE_CURRENCY`, `PUBLIC_PURCHASE_APPLICATION_EXPIRY`, `PUBLIC_PURCHASE_EXPIRY_JOB_INTERVAL`,
+  `PUBLIC_PURCHASE_CURRENCY` (price currency), `PUBLIC_PURCHASE_PAYMENT_CURRENCY` (charged currency, default `KES`), `PUBLIC_PURCHASE_APPLICATION_EXPIRY`, `PUBLIC_PURCHASE_EXPIRY_JOB_INTERVAL`,
   `PUBLIC_PURCHASE_ETA_STUB_PAID_PASSPORTS`, plus the `CELLULANT_*` settings above (`CELLULANT_WEBHOOK_URL` must be
   `https://<host>/api/v1/public/purchase/payments/callback`).
 - **Not implemented yet:** per-IP rate limiting / CAPTCHA on these anonymous endpoints; the real eTA client; fallback status

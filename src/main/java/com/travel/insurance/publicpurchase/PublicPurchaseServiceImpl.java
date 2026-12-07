@@ -18,6 +18,7 @@ import com.travel.insurance.publicpurchase.dto.PaymentStatusResponse;
 import com.travel.insurance.publicpurchase.dto.PurchaseApplicationRequest;
 import com.travel.insurance.publicpurchase.dto.PurchaseApplicationResponse;
 import com.travel.insurance.visitor.Gender;
+import com.travel.insurance.common.service.CurrencyConversionService;
 import com.travel.insurance.insurer.InsurerService;
 import com.travel.insurance.insurer.dto.InsurerResponse;
 import com.travel.insurance.policy.PolicyService;
@@ -37,6 +38,7 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -77,6 +79,7 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
     private final InsurerService insurerService;
     private final DocumentService documentService;
     private final CellulantCheckoutService cellulantCheckoutService;
+    private final CurrencyConversionService currencyConversionService;
     private final EtaVerificationClient etaVerificationClient;
     private final MrzVerifier mrzVerifier;
     private final UploadedFileValidator fileValidator;
@@ -161,14 +164,21 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
         attempt.setMerchantTransactionId(UUID.randomUUID().toString());
         String[] names = splitName(visitor.fullName());
         String returnUrl = properties.getFrontendUrl() + "/purchase/return?application=" + application.getId();
+        String chargeCurrency = properties.getPaymentCurrency().toUpperCase(Locale.ROOT);
+        BigDecimal rate = application.getCurrency().equalsIgnoreCase(chargeCurrency) ? BigDecimal.ONE
+                : currencyConversionService.getLiveExchangeRate(application.getCurrency(), chargeCurrency);
+        BigDecimal chargeAmount = application.getAmount().multiply(rate).setScale(2, RoundingMode.HALF_UP);
+        attempt.setAmount(chargeAmount);
+        attempt.setCurrency(chargeCurrency);
+        attempt.setExchangeRate(rate);
         var link = cellulantCheckoutService.createCheckoutLink(new CheckoutLinkRequest(
-                application.getAmount(), application.getCurrency(), application.getReference(),
+                chargeAmount, chargeCurrency, application.getReference(),
                 visitor.phoneNumber(), names[0], names[1], visitor.email(), returnUrl, returnUrl,
                 "Inbound travel medical insurance " + application.getReference(),
                 attempt.getMerchantTransactionId()));
         attempt.setCheckoutUrl(link.paymentUrl());
         attemptRepository.save(attempt);
-        return new PaymentStartResponse(link.paymentUrl());
+        return new PaymentStartResponse(link.paymentUrl(), chargeAmount, chargeCurrency, rate);
     }
 
     @Override
@@ -277,13 +287,16 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
                                                  String checkoutRequestId, BigDecimal requestAmount,
                                                  String requestCurrency, String providerReference) {
         String merchantTransactionId = attempt.getMerchantTransactionId();
-        boolean amountOk = requestAmount != null && requestAmount.compareTo(application.getAmount()) == 0;
-        boolean currencyOk = requestCurrency == null || requestCurrency.equalsIgnoreCase(application.getCurrency());
+        // What was asked of Tingg for this attempt; attempts from before currency conversion fall back to the price.
+        BigDecimal dueAmount = attempt.getAmount() != null ? attempt.getAmount() : application.getAmount();
+        String dueCurrency = attempt.getCurrency() != null ? attempt.getCurrency() : application.getCurrency();
+        boolean amountOk = requestAmount != null && requestAmount.compareTo(dueAmount) == 0;
+        boolean currencyOk = requestCurrency == null || requestCurrency.equalsIgnoreCase(dueCurrency);
         if (!amountOk || !currencyOk) {
             attempt.setStatus(PaymentAttemptStatus.FAILED);
             attemptRepository.save(attempt);
             log.error("Cellulant payment {} rejected: paid {} {} but {} {} was due", merchantTransactionId,
-                    requestAmount, requestCurrency, application.getAmount(), application.getCurrency());
+                    requestAmount, requestCurrency, dueAmount, dueCurrency);
             return CellulantCallbackAck.rejected(checkoutRequestId, merchantTransactionId, "Amount mismatch");
         }
         if (application.getStatus() == PurchaseApplicationStatus.EXPIRED) {
