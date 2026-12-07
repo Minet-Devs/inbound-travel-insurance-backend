@@ -19,6 +19,7 @@ import com.travel.insurance.publicpurchase.dto.PurchaseApplicationRequest;
 import com.travel.insurance.publicpurchase.dto.PurchaseApplicationResponse;
 import com.travel.insurance.visitor.Gender;
 import com.travel.insurance.insurer.InsurerService;
+import com.travel.insurance.insurer.dto.InsurerResponse;
 import com.travel.insurance.policy.PolicyService;
 import com.travel.insurance.visitor.VisitorService;
 import com.travel.insurance.visitor.VisitorStatus;
@@ -97,8 +98,8 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
     @Transactional
     public PurchaseApplicationResponse createApplication(PurchaseApplicationRequest request,
                                                          MultipartFile passportBioPage, MultipartFile facePhoto) {
-        List<UUID> policyIds = properties.configuredPolicyIds();
-        if (policyIds.isEmpty()) {
+        List<PolicyCandidate> candidates = policyCandidates();
+        if (candidates.isEmpty()) {
             throw new IllegalStateException("Public purchase is not configured");
         }
         String passportNumber = normalizePassport(request.passportNumber());
@@ -122,7 +123,7 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
 
         BigDecimal amount = premiumFor(request.dateOfBirth(), request.dateIn());
         VisitorRequest visitorRequest = new VisitorRequest(
-                nextPolicyId(policyIds), request.fullName().trim(), passportNumber, request.dateOfBirth(),
+                nextPolicyId(candidates), request.fullName().trim(), passportNumber, request.dateOfBirth(),
                 request.gender(), nationality, request.address().trim(), request.email().trim(),
                 request.phoneNumber(), request.dateIn(), request.dateOut(), request.maritalStatus(),
                 request.reasonForTravel(), "pending-upload", blankToNull(request.underlyingConditions()),
@@ -463,22 +464,44 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
         return StringUtils.hasText(value) ? value.trim() : null;
     }
 
+    /** A policy a public purchase may be assigned to, with the policy tokens its insurer has left. */
+    private record PolicyCandidate(UUID policyId, java.util.function.Supplier<Long> tokensLeft) { }
+
     /**
-     * Round robin over the configured policies: the starting point advances with the number of applications taken
-     * so far (so it survives restarts and works across instances), and an insurer with no policy tokens left is
-     * skipped. With a single policy there is nothing to rotate and the visitor service reports an exhausted quota.
+     * The policies public purchases rotate over: those listed in {@code app.public-purchase.policy-ids} (or
+     * {@code policy-id}) when set, otherwise the policy of every insurer in the system, in a stable order.
      */
-    private UUID nextPolicyId(List<UUID> policyIds) {
-        int size = policyIds.size();
+    private List<PolicyCandidate> policyCandidates() {
+        List<UUID> configured = properties.configuredPolicyIds();
+        if (!configured.isEmpty()) {
+            return configured.stream()
+                    .map(id -> new PolicyCandidate(id,
+                            () -> insurerService.getEntityById(policyService.getById(id).insurerId()).getPolicyToken()))
+                    .toList();
+        }
+        return insurerService.listAll().stream()
+                .filter(insurer -> insurer.policyId() != null)
+                .sorted(java.util.Comparator.comparing(InsurerResponse::id))
+                .map(insurer -> new PolicyCandidate(insurer.policyId(), insurer::policyToken))
+                .toList();
+    }
+
+    /**
+     * Round robin over the candidates: the starting point advances with the number of applications taken so far
+     * (so it survives restarts and works across instances), and an insurer with no policy tokens left is skipped.
+     * With a single candidate there is nothing to rotate and the visitor service reports an exhausted quota.
+     */
+    private UUID nextPolicyId(List<PolicyCandidate> candidates) {
+        int size = candidates.size();
         if (size == 1) {
-            return policyIds.get(0);
+            return candidates.get(0).policyId();
         }
         int start = (int) (applicationRepository.count() % size);
         for (int i = 0; i < size; i++) {
-            UUID candidate = policyIds.get((start + i) % size);
-            Long tokens = insurerService.getEntityById(policyService.getById(candidate).insurerId()).getPolicyToken();
+            PolicyCandidate candidate = candidates.get((start + i) % size);
+            Long tokens = candidate.tokensLeft().get();
             if (tokens != null && tokens > 0) {
-                return candidate;
+                return candidate.policyId();
             }
         }
         throw new IllegalStateException("No insurer has available policies left");

@@ -2266,13 +2266,14 @@ payment, which triggers the existing certificate email. Contract used by the VMI
   passport, for demos until a real eTA API exists. With simulation off, only passports in `stub-paid-passports`
   (`PUBLIC_PURCHASE_ETA_STUB_PAID_PASSPORTS`) are paid and the rest are `NOT_FOUND`. `PUBLIC_PURCHASE_ETA_ENFORCE` (default `false`)
   decides whether a missing eTA blocks purchase. Before going live, add a real client bean and set enforce to `true`.
-- **Insurer assignment (round robin):** `PUBLIC_PURCHASE_POLICY_IDS` (comma-separated policy ids) lists the policies public
-  purchases are shared across; each new application goes to policy `applications-so-far % n` (counted from `purchase_applications`,
-  so it survives restarts and works across instances), and the visitor's insurer is that policy's insurer. An insurer with no policy
-  tokens left is skipped; if all are exhausted the purchase fails with `409` "No insurer has available policies left". With one
-  policy there is no rotation. Concurrent requests can occasionally pick the same insurer (the counter is not locked).
-- **Config / env vars:** `PUBLIC_PURCHASE_POLICY_IDS` (or the single-policy `PUBLIC_PURCHASE_POLICY_ID`; one is required, else `409`
-  "Public purchase is not configured"), `PUBLIC_PURCHASE_FRONTEND_URL` (post-payment redirect base,
+- **Insurer assignment (round robin):** by default every insurer in the system that has a policy takes part: public purchases rotate over
+  them (ordered by insurer id), each new application going to candidate `applications-so-far % n` (counted from `purchase_applications`,
+  so it survives restarts and works across instances); the visitor's insurer is that policy's insurer. An insurer with no policy
+  tokens left is skipped; if all are exhausted the purchase fails with `409` "No insurer has available policies left", and with no
+  insurers/policies at all `409` "Public purchase is not configured". `PUBLIC_PURCHASE_POLICY_IDS` (comma-separated) optionally
+  restricts the rotation to those policies (`PUBLIC_PURCHASE_POLICY_ID` is the single-policy form). With one candidate there is no
+  rotation. Concurrent requests can occasionally pick the same insurer (the counter is not locked).
+- **Config / env vars:** `PUBLIC_PURCHASE_POLICY_IDS` / `PUBLIC_PURCHASE_POLICY_ID` (optional; restrict the round robin, see above), `PUBLIC_PURCHASE_FRONTEND_URL` (post-payment redirect base,
   `{url}/purchase/return?application={id}`), `PUBLIC_PURCHASE_ADULT_PREMIUM`, `PUBLIC_PURCHASE_MINOR_PREMIUM`,
   `PUBLIC_PURCHASE_CURRENCY`, `PUBLIC_PURCHASE_APPLICATION_EXPIRY`, `PUBLIC_PURCHASE_EXPIRY_JOB_INTERVAL`,
   `PUBLIC_PURCHASE_ETA_STUB_PAID_PASSPORTS`, plus the `CELLULANT_*` settings above (`CELLULANT_WEBHOOK_URL` must be
