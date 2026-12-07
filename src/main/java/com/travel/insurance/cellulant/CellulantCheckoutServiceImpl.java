@@ -28,7 +28,7 @@ public class CellulantCheckoutServiceImpl implements CellulantCheckoutService {
     public CheckoutLinkResponse createCheckoutLink(CheckoutLinkRequest request) {
         requireConfigured();
         String merchantTransactionId = StringUtils.hasText(request.merchantTransactionId())
-                ? request.merchantTransactionId() : UUID.randomUUID().toString();
+                ? request.merchantTransactionId() : newMerchantTransactionId();
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("merchantTransactionID", merchantTransactionId);
@@ -80,5 +80,10 @@ public class CellulantCheckoutServiceImpl implements CellulantCheckoutService {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Unable to serialise the Cellulant checkout payload", e);
         }
+    }
+
+    /** Tingg rejects an order id containing special characters (a hyphenated UUID fails), so only letters and digits. */
+    public static String newMerchantTransactionId() {
+        return UUID.randomUUID().toString().replace("-", "");
     }
 }

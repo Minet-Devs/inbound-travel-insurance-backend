@@ -88,7 +88,7 @@ class CellulantCheckoutServiceImplTest {
 
         CheckoutLinkResponse response = service.createCheckoutLink(request(null, null));
 
-        assertThat(response.merchantTransactionId()).isNotBlank();
+        assertThat(response.merchantTransactionId()).matches("[A-Za-z0-9]{32}");
         ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
         verify(encryptor).encrypt(json.capture());
         JsonNode payload = objectMapper.readTree(json.getValue());

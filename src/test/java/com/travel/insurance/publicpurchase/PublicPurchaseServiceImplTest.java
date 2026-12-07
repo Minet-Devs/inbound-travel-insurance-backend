@@ -568,6 +568,7 @@ class PublicPurchaseServiceImplTest {
         verify(attemptRepository).save(attempt.capture());
         assertThat(attempt.getValue().getApplicationId()).isEqualTo(applicationId);
         assertThat(attempt.getValue().getMerchantTransactionId()).isEqualTo(link.getValue().merchantTransactionId());
+        assertThat(attempt.getValue().getMerchantTransactionId()).matches("[A-Za-z0-9]+");
         assertThat(attempt.getValue().getStatus()).isEqualTo(PaymentAttemptStatus.PENDING);
     }
 
