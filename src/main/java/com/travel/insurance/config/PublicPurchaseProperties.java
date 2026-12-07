@@ -32,6 +32,13 @@ public class PublicPurchaseProperties {
     private BigDecimal minorPremium = new BigDecimal("22.00");
     private String currency = "USD";
 
+    /**
+     * Currency the visitor is actually charged in. Prices are held in {@code currency}; when this differs, the
+     * amount is converted at the live rate each time a payment is started. Tingg accepts only the currencies
+     * enabled for the merchant's country (KES for Kenya).
+     */
+    private String paymentCurrency = "KES";
+
     /** How long an unpaid application is kept before it is expired and its quota released. */
     private Duration applicationExpiry = Duration.ofHours(24);
 
