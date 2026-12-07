@@ -31,15 +31,6 @@ public class CurrencyConversionService {
 
     @Cacheable(value = "fxRates", key = "#fromCurrency + '-' + #toCurrency")
     public BigDecimal getExchangeRate(String fromCurrency, String toCurrency) {
-        return fetchRate(fromCurrency, toCurrency);
-    }
-
-    /** The current rate straight from the provider, bypassing the 24-hour cache (used when money is about to move). */
-    public BigDecimal getLiveExchangeRate(String fromCurrency, String toCurrency) {
-        return fetchRate(fromCurrency, toCurrency);
-    }
-
-    private BigDecimal fetchRate(String fromCurrency, String toCurrency) {
         if (fromCurrency == null || toCurrency == null
                 || fromCurrency.equalsIgnoreCase(toCurrency)) {
             return BigDecimal.ONE;

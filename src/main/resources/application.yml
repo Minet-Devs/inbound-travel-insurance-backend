@@ -154,6 +154,7 @@ app:
     minor-premium: ${PUBLIC_PURCHASE_MINOR_PREMIUM:22.00}
     currency: ${PUBLIC_PURCHASE_CURRENCY:USD}
     payment-currency: ${PUBLIC_PURCHASE_PAYMENT_CURRENCY:KES}
+    exchange-rate: ${PUBLIC_PURCHASE_EXCHANGE_RATE:130.00}
     application-expiry: ${PUBLIC_PURCHASE_APPLICATION_EXPIRY:PT24H}
     expiry-job-interval: ${PUBLIC_PURCHASE_EXPIRY_JOB_INTERVAL:PT15M}
     ocr:

@@ -86,15 +86,4 @@ class CurrencyConversionServiceTest {
         assertThatThrownBy(() -> unconfigured.getExchangeRate("KES", "USD"))
                 .isInstanceOf(ExchangeRateUnavailableException.class);
     }
-
-    @Test
-    void liveRateIsFetchedFromTheApi() {
-        server.expect(requestTo("https://v6.exchangerate-api.com/v6/test-api-key/pair/USD/KES"))
-                .andRespond(withSuccess("{\"result\":\"success\",\"conversion_rate\":129.5}",
-                        MediaType.APPLICATION_JSON));
-
-        assertThat(service.getLiveExchangeRate("USD", "KES")).isEqualByComparingTo("129.5");
-        assertThat(service.getLiveExchangeRate("USD", "usd")).isEqualByComparingTo("1");
-        server.verify();
-    }
 }

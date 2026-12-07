@@ -40,10 +40,16 @@ public class PublicPurchaseProperties {
 
     /**
      * Currency the visitor is actually charged in. Prices are held in {@code currency}; when this differs, the
-     * amount is converted at the live rate each time a payment is started. Tingg accepts only the currencies
+     * amount is converted at the fixed {@code exchangeRate} each time a payment is started. Tingg accepts only the currencies
      * enabled for the merchant's country (KES for Kenya).
      */
     private String paymentCurrency = "KES";
+
+    /**
+     * Fixed rate used when {@code paymentCurrency} differs from {@code currency}: units of the payment currency per
+     * one unit of the price currency (KES per USD). There is no exchange-rate API; update it when the rate moves.
+     */
+    private BigDecimal exchangeRate = new BigDecimal("130.00");
 
     /** How long an unpaid application is kept before it is expired and its quota released. */
     private Duration applicationExpiry = Duration.ofHours(24);

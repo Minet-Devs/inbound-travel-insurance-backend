@@ -19,7 +19,6 @@ import com.travel.insurance.publicpurchase.dto.PaymentStatusResponse;
 import com.travel.insurance.publicpurchase.dto.PurchaseApplicationRequest;
 import com.travel.insurance.publicpurchase.dto.PurchaseApplicationResponse;
 import com.travel.insurance.visitor.Gender;
-import com.travel.insurance.common.service.CurrencyConversionService;
 import com.travel.insurance.insurer.InsurerService;
 import com.travel.insurance.insurer.dto.InsurerResponse;
 import com.travel.insurance.policy.PolicyService;
@@ -80,7 +79,6 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
     private final InsurerService insurerService;
     private final DocumentService documentService;
     private final CellulantCheckoutService cellulantCheckoutService;
-    private final CurrencyConversionService currencyConversionService;
     private final EtaVerificationClient etaVerificationClient;
     private final MrzVerifier mrzVerifier;
     private final UploadedFileValidator fileValidator;
@@ -169,7 +167,10 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
         String failUrl = resultBase + "fail";
         String chargeCurrency = properties.getPaymentCurrency().toUpperCase(Locale.ROOT);
         BigDecimal rate = application.getCurrency().equalsIgnoreCase(chargeCurrency) ? BigDecimal.ONE
-                : currencyConversionService.getLiveExchangeRate(application.getCurrency(), chargeCurrency);
+                : properties.getExchangeRate();
+        if (rate == null || rate.signum() <= 0) {
+            throw new IllegalStateException("Public purchase exchange rate is not configured");
+        }
         BigDecimal chargeAmount = application.getAmount().multiply(rate).setScale(2, RoundingMode.HALF_UP);
         attempt.setAmount(chargeAmount);
         attempt.setCurrency(chargeCurrency);
