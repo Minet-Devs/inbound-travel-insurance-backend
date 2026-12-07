@@ -9,6 +9,7 @@ import com.travel.insurance.policy.PolicyService;
 import com.travel.insurance.visitor.dto.AgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerAgeGroupVisitorCount;
 import com.travel.insurance.visitor.dto.InsurerVisitorCount;
+import com.travel.insurance.visitor.dto.PublicPurchaseDetails;
 import com.travel.insurance.visitor.dto.VisitorEntryExitUpdate;
 import com.travel.insurance.visitor.dto.VisitorRequest;
 import com.travel.insurance.visitor.dto.VisitorResponse;
@@ -25,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -53,6 +55,32 @@ public class VisitorServiceImpl implements VisitorService {
 
     @Override
     public VisitorResponse create(VisitorRequest request) {
+        return createVisitor(request, VisitorStatus.ACTIVE, VisitorSource.ADMIN, null);
+    }
+
+    @Override
+    public VisitorResponse createPendingForPublicPurchase(VisitorRequest request, PublicPurchaseDetails details) {
+        return createVisitor(request, VisitorStatus.PENDING, VisitorSource.PUBLIC_PURCHASE, details);
+    }
+
+    @Override
+    public void attachPublicPurchaseFiles(UUID id, String facePhotoUrl, String passportBioPageUrl) {
+        Visitor visitor = getEntityById(id);
+        visitor.setFacePhotoUrl(facePhotoUrl);
+        visitor.setPassportBioPageUrl(passportBioPageUrl);
+        visitorRepository.save(visitor);
+    }
+
+    @Override
+    public void recordPayment(UUID id, String paymentReference, BigDecimal premiumAmountPaid) {
+        Visitor visitor = getEntityById(id);
+        visitor.setPaymentReference(paymentReference);
+        visitor.setPremiumAmountPaid(premiumAmountPaid);
+        visitorRepository.save(visitor);
+    }
+
+    private VisitorResponse createVisitor(VisitorRequest request, VisitorStatus status, VisitorSource source,
+                                          PublicPurchaseDetails details) {
         Policy policy = policyService.getEntityById(request.policyId());
         validateCoverPeriod(request);
         Insurer insurer = requireInsurerWithQuota(policy);
@@ -65,7 +93,15 @@ public class VisitorServiceImpl implements VisitorService {
         visitor.setInsurerId(policy.getInsurerId());
         visitor.setPassportNumberHash(passportNumberHash);
         visitor.setEmailHash(blindIndexService.hmac(request.email()));
-        if (visitor.getVisitorStatus() == VisitorStatus.ACTIVE) {
+        visitor.setVisitorStatus(status);
+        visitor.setSource(source);
+        if (details != null) {
+            visitor.setPassportExpiryDate(details.passportExpiryDate());
+            visitor.setPassportVerified(details.passportVerified());
+            visitor.setPassportMrz(details.passportMrz());
+            visitor.setLocale(details.locale());
+        }
+        if (status == VisitorStatus.ACTIVE) {
             visitor.setCertificateSerialNumber(certificateSerialNumberGenerator.next(insurer.getName()));
         }
         visitor = visitorRepository.save(visitor);

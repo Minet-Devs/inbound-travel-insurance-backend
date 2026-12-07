@@ -26,6 +26,8 @@ summary and the full requirement-vs-codebase gap analysis.
   - [Messaging (RabbitMQ)](#messaging-rabbitmq)
   - [Notifications (Policy Document Email)](#notifications-policy-document-email)
   - [Minet Visitor Sync](#minet-visitor-sync)
+  - [Cellulant (Tingg) Hosted Checkout](#cellulant-tingg-hosted-checkout)
+  - [Public Visitor Purchase](#public-visitor-purchase)
   - [OTP (Point-of-Service Verification)](#otp-point-of-service-verification)
   - [Mobile Visitor Login (Email OTP)](#mobile-visitor-login-email-otp)
   - [Premium Receipt (Singleton Levy Rates)](#premium-receipt-singleton-levy-rates)
@@ -101,6 +103,24 @@ com.travel.insurance/
 │   │                                       # interval 10m, min-age 5m, max-age 7d, batch 50, enabled flag)
 │   ├── PolicyDocumentRenderer.java         # Thymeleaf → HTML → PDF (openhtmltopdf)
 │   └── PolicyDocumentData.java             # Internal template data holder (not a DTO)
+│
+├── 📁 cellulant/                           # Feature: Tingg Express hosted checkout (see Cellulant section)
+│   ├── CellulantCheckoutController.java    # POST /api/v1/payments/cellulant/checkout-link
+│   ├── CellulantCheckoutService(Impl).java # builds the encrypted checkout URL; queryPaymentStatus
+│   ├── CellulantPayloadEncryptor.java      # AES-CBC, double base64 (Tingg reference algorithm)
+│   ├── CellulantStatusClient.java          # RestClient: OAuth token + payment status query
+│   └── dto/                                # CheckoutLinkRequest/Response, CellulantPaymentStatus
+│
+├── 📁 publicpurchase/                      # Feature: public visitor self-purchase (see Public Visitor Purchase)
+│   ├── PublicPurchaseController.java       # /api/v1/public/purchase/** (unauthenticated)
+│   ├── PublicPurchaseService(Impl).java    # eta-check, application, payment start/status, Tingg callback, expiry
+│   ├── PurchaseApplication / PurchasePaymentAttempt (+ repositories)
+│   ├── EtaVerificationClient.java          # interface; StubEtaVerificationClient is the dev default (fails closed)
+│   ├── MrzVerifier.java                    # ICAO 9303 TD3 parse + check digits
+│   ├── scan/                               # POST passport-scan: MrzParser, OcrEngine (TesseractCliOcrEngine), PassportImageLoader, ScanRateLimiter
+│   ├── UploadedFileValidator.java          # size + magic-byte type check
+│   ├── PurchaseApplicationExpiryJob.java   # @Scheduled: expire unpaid applications, release quota
+│   └── dto/
 │
 ├── 📁 minet/                               # Feature: Outbound sync to the Minet system
 │   ├── MinetVisitorSyncListener.java       # @TransactionalEventListener(AFTER_COMMIT) on
@@ -1641,8 +1661,8 @@ container, and recorded as a single `documents` row.
 `DocumentService` / `DocumentServiceImpl`, `DocumentController`,
 `PdfMergeService` + `MergedPdf` (validate + merge), `DocumentStorage`
 (interface) with `AzureBlobDocumentStorage` and `LocalFileDocumentStorage`,
-`DocumentOwnerType` (`CLAIM`, `PREAUTHORIZATION`), `DocumentType`
-(`CLAIM_FORM`, `INVOICE`, `MEDICAL_REPORT`, `OTHER`), and DTOs
+`DocumentOwnerType` (`CLAIM`, `PREAUTHORIZATION`, `VISITOR`), `DocumentType`
+(`CLAIM_FORM`, `INVOICE`, `MEDICAL_REPORT`, `PASSPORT_BIO_PAGE`, `FACE_PHOTO`, `OTHER`), and DTOs
 `DocumentResponse` / `SourceFileInfo`. Settings are in `config/DocumentProperties`
 (`app.documents.*`).
 
@@ -2129,6 +2149,135 @@ Every claim created by converting a pre-authorization is pushed to Minet's inbou
   claim's `minet_last_event_id`, or whose `changedAt` is older than `status_changed_at`, is ignored; the response is
   `200 { claimId, applied }` with `applied=false`.
 
+## Cellulant (Tingg) Hosted Checkout
+
+The `cellulant` package generates a Tingg **Express hosted-checkout** payment link and can ask Tingg
+for a checkout's status. It does not track payments itself; the public purchase flow
+([Public Visitor Purchase](#public-visitor-purchase)) is its consumer.
+
+- **Endpoint:** `POST /api/v1/payments/cellulant/checkout-link` (any authenticated user).
+  Body `CheckoutLinkRequest`: `amount` (> 0), `currencyCode`, `accountNumber`, `msisdn`,
+  `customerFirstName`, `customerLastName`, `customerEmail`, `successRedirectUrl`,
+  `failRedirectUrl`, optional `description` and `merchantTransactionId` (a random UUID is
+  generated when omitted; Tingg needs it unique per request). Returns
+  `CheckoutLinkResponse { merchantTransactionId, paymentUrl }`; redirect the customer to `paymentUrl`.
+- **How the link is built:** `CellulantCheckoutServiceImpl` assembles the Express payload
+  (`merchantTransactionID`, `requestAmount`, `currencyCode`, `accountNumber`, `serviceCode`,
+  `countryCode`, `MSISDN`, customer fields, redirect URLs, `paymentWebhookUrl`,
+  `requestDescription` when given), `CellulantPayloadEncryptor` encrypts it, and the URL is
+  `<checkout-url>?accessKey=…&params=<encrypted>&countryCode=…`. Encryption is AES-CBC
+  (PKCS#5 padding); key = first 32 hex chars of SHA-256(`secret-key`), IV = first 16 hex chars of
+  SHA-256(`iv-key`); the ciphertext is base64-encoded twice (Tingg's reference algorithm).
+- **Config:** `app.cellulant.*` (`CellulantProperties`), overridable via `CELLULANT_*` env vars:
+  `CHECKOUT_URL` (defaults to the sandbox redirect URL; production is
+  `https://checkout.tingg.africa/express/checkout`), `SERVICE_CODE`, `ACCESS_KEY`, `SECRET_KEY`,
+  `IV_KEY`, `COUNTRY_CODE` (default `KE`), `WEBHOOK_URL` (required by Tingg; without it checkout fails with `invalid callback_url`). Credentials have **no defaults** in
+  `application.yml` and must be supplied through the environment. If any of these
+  (other than the checkout URL and country code defaults) is blank the endpoint returns `409` ("Cellulant checkout is not configured").
+- **Status query:** `CellulantCheckoutService.queryPaymentStatus(merchantTransactionId)` →
+  `CellulantStatusClient` calls Tingg's Custom Checkout API: `POST <api-url>/oauth/token`
+  (`client_credentials`, token valid ~2 minutes so one is fetched per call) then
+  `POST <api-url>/requests/query-status` with `merchantTransactionID` + `serviceCode`. Result is a
+  `CellulantPaymentStatus` (`requestStatusCode`, `requestAmount`, `requestCurrencyCode`,
+  `checkoutRequestId`, `paymentReference`); `178`/`183` mean paid. Config: `CELLULANT_API_URL`
+  (default the sandbox `.../approval/checkout-translation-service/custom`), `CELLULANT_CLIENT_ID`,
+  `CELLULANT_CLIENT_SECRET`, `CELLULANT_VERIFY_CALLBACKS` (default `true`). Failures raise
+  `CellulantClientException` (→ 502). Not verified against Tingg's live API: the docs present
+  it as a Custom Checkout endpoint, so confirm an Express-only merchant can call it.
+- **Not used:** `ApiKey` and `PaymentOptionCode`.
+
+## Public Visitor Purchase
+
+The `publicpurchase` package lets a visitor buy cover for themselves with no login: they register
+(a `PENDING` visitor is created), pay through Cellulant, and the visitor becomes `ACTIVE` on confirmed
+payment, which triggers the existing certificate email. Contract used by the VMIP `/purchase` page.
+
+- **Endpoints** (all `permitAll` in `SecurityConfig`, no JWT, no CSRF; CORS is configured at the nginx proxy):
+  - `POST /api/v1/public/purchase/eta-check` `{passportNumber, nationality}` → `{status: PAID|NOT_FOUND, etaReference?}`.
+    EAC nationalities (`BDI COD KEN RWA SOM SSD TZA UGA`) return `PAID` without a lookup. Source failure → `503`;
+    never `PAID` on error.
+  - `POST /api/v1/public/purchase/applications` — multipart: `application` (JSON `PurchaseApplicationRequest`),
+    `passportBioPage` (JPEG/PNG/PDF), `facePhoto` (JPEG/PNG), each ≤ 5 MB, type checked by magic bytes.
+    → `201 {applicationId, reference (VIS-nnnnnn), status: PENDING_PAYMENT, amount, currency}`.
+    Errors: `400` validation, `409` passport already registered, `413` file too large, `415` bad type, `503` eTA down.
+  - `POST /api/v1/public/purchase/applications/{id}/payment` → `{checkoutUrl}`. Amount/currency come from the
+    application. `404` unknown, `409` already paid or expired. Each call creates a new `PurchasePaymentAttempt`.
+  - `GET /api/v1/public/purchase/applications/{id}/payment-status` → `{status: PENDING|PAID|FAILED, reference,
+    amount, currency, paymentReference?}`; no personal data. `FAILED` = latest attempt failed or the application expired.
+  - `POST /api/v1/public/purchase/payments/callback` — Cellulant's payment notification (not called by the browser).
+    Replies in Tingg's ack format: `183` processed, `180` not processed.
+- **Server-side rules** (`PublicPurchaseServiceImpl.validate`): `KEN` rejected; passport `^[A-Z0-9]{6,12}$` (upper-cased);
+  passport expiry ≥ `dateIn` + 6 months; `dateOfBirth` ≥ 1900-01-01 and past; `dateIn` ≥ today (Africa/Nairobi);
+  `dateOut` > `dateIn` (plus the existing 1–365 day cover rule in `VisitorServiceImpl`); E.164 phones; gender `MALE|FEMALE`;
+  reason for travel in `TOURISM BUSINESS FAMILY CONFERENCE STUDY OTHER`. Non-EAC nationals: the eTA is re-checked server-side;
+  with `app.public-purchase.eta.enforce=true` `NOT_FOUND` → `400` and nothing is saved, but enforcement is **off by default**
+  (the result is only recorded in `etaReference`, and an eTA source outage is ignored). The existing `VisitorServiceImpl` exemption (KEN + `UGA TZA RWA BDI SSD COD`)
+  still applies, so those nationalities are rejected at visitor creation.
+- **Premium:** flat for the stay, by whole years on `dateIn`: `< 18` → `app.public-purchase.minor-premium` (22), else
+  `adult-premium` (44), currency `app.public-purchase.currency` (USD). The client never sends a price.
+- **Passport scan (prefill):** `POST /api/v1/public/purchase/passport-scan` (multipart part `passportBioPage`: JPEG/PNG/PDF ≤ 5 MB, public)
+  → `{found, valid, documentNumber, nationality, issuingState, dateOfBirth, expiryDate, sex (M|F|X), surname, givenNames, mrz}`.
+  Nothing is stored. `PassportImageLoader` decodes the image (PDF: first page at 300 DPI via PDFBox; refuses > 40 MP), crops the bottom
+  40% / 28% / 20%, grayscales, scales to 2200 px wide and stretches contrast; `TesseractCliOcrEngine` runs the `tesseract` CLI on each
+  crop (`--psm 6`, MRZ character whitelist) until `MrzParser` (port of the frontend `mrz.ts`: OCR confusion fixes, ambiguous
+  passport-number characters resolved by check digit) yields a check-digit-valid MRZ, else the best partial reading, else
+  `found=false` (still `200`). `valid=true` means the number, DOB and expiry check digits passed; the form may then send `mrz`
+  back as `passportMrz` with `passportVerified=true`. Errors: `429` over `max-scans-per-minute` per client IP
+  (`request.getRemoteAddr()`; behind a proxy set `server.forward-headers-strategy`), `503` when Tesseract is missing, times out
+  or all `max-concurrent` slots stay busy, `400`/`415` for a bad upload. The Dockerfile runtime image installs
+  `tesseract-ocr` + English data. Config (`app.public-purchase.ocr.*`): `TESSERACT_PATH` (default `tesseract`),
+  `PUBLIC_PURCHASE_OCR_TIMEOUT` (`PT20S`), `PUBLIC_PURCHASE_OCR_MAX_SCANS_PER_MINUTE` (10), `PUBLIC_PURCHASE_OCR_MAX_CONCURRENT` (2).
+- **Passport MRZ:** `passportVerified=true` requires `passportMrz`; `MrzVerifier` re-parses it (one or two 44-char lines; document-number, DOB and expiry check digits, composite ignored; ICAO country codes such as `D<<` map to ISO) and it must
+  agree with passport number (first 9 chars), nationality, DOB, expiry and sex, else `400`. `passportVerified=false` is accepted and
+  stored as `Visitor.passportVerified=false` for manual review (an unverified EAC claim bypasses the eTA check).
+- **Data:** `Visitor` gains `passportExpiryDate` and `passportMrz` (encrypted), `passportVerified`, `passportBioPageUrl`,
+  `locale` and `source` (`ADMIN` default | `PUBLIC_PURCHASE`, enum `VisitorSource`). `PurchaseApplication`
+  (`purchase_applications`: `visitorId` (ID only), `reference`, `amount`, `currency`, `status`, `expiresAt`, `paidAt`,
+  `paymentReference`) and `PurchasePaymentAttempt` (`purchase_payment_attempts`: `applicationId`, `merchantTransactionId`
+  (unique, sent to Tingg), `status`, `checkoutUrl`, `providerReference`, `rawCallback`). `applicationId` is the
+  application row id and stays stable across retries.
+- **Files:** stored through `DocumentService.storeVisitorFile` as `documents` rows with owner `VISITOR` and type
+  `FACE_PHOTO` / `PASSPORT_BIO_PAGE`; `Visitor.facePhotoUrl` / `passportBioPageUrl` hold `/api/v1/documents/{id}/content`.
+  Reading them back requires `ADMIN` or `CONTACT_CENTER`.
+- **Statuses and transitions:** `PurchaseApplicationStatus` `PENDING_PAYMENT → PAID | EXPIRED`;
+  `PaymentAttemptStatus` `PENDING → PAID | FAILED`; visitor `PENDING → ACTIVE` through
+  `VisitorService.updateVisitorStatus` on confirmed payment (publishes `VisitorStatusChangedEvent`, so the certificate
+  email goes out after commit). `VisitorService.createPendingForPublicPurchase` creates the `PENDING` visitor (no
+  certificate serial until activation) and publishes `VisitorCreatedEvent`, so the insurer's policy token is consumed at creation.
+- **Callback handling (`handleCallback`):** idempotent per attempt; the application row is locked. With
+  `app.cellulant.verify-callbacks=true` (default) the payload is **not trusted**: status, amount and currency are re-queried from
+  Tingg (`queryPaymentStatus`); if that fails the reply is `180` so Tingg retries. A paid status must match the application amount
+  and currency, else the attempt is `FAILED` and the reply is `180`. On success: attempt `PAID`, application `PAID`,
+  `Visitor.paymentReference` / `premiumAmountPaid` recorded, visitor `ACTIVE`. Failed statuses (`99 101 102 129 179 180`) mark
+  the attempt `FAILED` and leave the visitor `PENDING` so the visitor can retry. A payment for an expired application is
+  rejected and one for an already-paid application is logged; both need a manual refund.
+- **Duplicate passport / resume:** an unpaid `PENDING_PAYMENT` application for the same passport is replaced (old application
+  `EXPIRED`, old visitor soft-deleted, which restores the token and frees the partial unique passport index); any other existing
+  visitor with that passport → `409`. Repeat travellers whose earlier visitor is not deleted stay blocked in v1.
+- **Expiry:** `PurchaseApplicationExpiryJob` (`@Scheduled`, `app.public-purchase.expiry-job-interval`, default `PT15M`; disable with
+  `app.public-purchase.expiry-job.enabled=false`) expires `PENDING_PAYMENT` applications past `expiresAt`
+  (`app.public-purchase.application-expiry`, default `PT24H`) and soft-deletes their visitors via `VisitorService.delete`
+  (publishes `VisitorDeletedEvent`, restoring the quota).
+- **eTA source:** `EtaVerificationClient` (interface). The only implementation is `StubEtaVerificationClient`. By default
+  (`app.public-purchase.eta.simulate=true`, `PUBLIC_PURCHASE_ETA_SIMULATE`) it **simulates** a paid eTA (`SIM-ETA-<passport>`) for every
+  passport, for demos until a real eTA API exists. With simulation off, only passports in `stub-paid-passports`
+  (`PUBLIC_PURCHASE_ETA_STUB_PAID_PASSPORTS`) are paid and the rest are `NOT_FOUND`. `PUBLIC_PURCHASE_ETA_ENFORCE` (default `false`)
+  decides whether a missing eTA blocks purchase. Before going live, add a real client bean and set enforce to `true`.
+- **Insurer assignment (round robin):** `PUBLIC_PURCHASE_POLICY_IDS` (comma-separated policy ids) lists the policies public
+  purchases are shared across; each new application goes to policy `applications-so-far % n` (counted from `purchase_applications`,
+  so it survives restarts and works across instances), and the visitor's insurer is that policy's insurer. An insurer with no policy
+  tokens left is skipped; if all are exhausted the purchase fails with `409` "No insurer has available policies left". With one
+  policy there is no rotation. Concurrent requests can occasionally pick the same insurer (the counter is not locked).
+- **Config / env vars:** `PUBLIC_PURCHASE_POLICY_IDS` (or the single-policy `PUBLIC_PURCHASE_POLICY_ID`; one is required, else `409`
+  "Public purchase is not configured"), `PUBLIC_PURCHASE_FRONTEND_URL` (post-payment redirect base,
+  `{url}/purchase/return?application={id}`), `PUBLIC_PURCHASE_ADULT_PREMIUM`, `PUBLIC_PURCHASE_MINOR_PREMIUM`,
+  `PUBLIC_PURCHASE_CURRENCY`, `PUBLIC_PURCHASE_APPLICATION_EXPIRY`, `PUBLIC_PURCHASE_EXPIRY_JOB_INTERVAL`,
+  `PUBLIC_PURCHASE_ETA_STUB_PAID_PASSPORTS`, plus the `CELLULANT_*` settings above (`CELLULANT_WEBHOOK_URL` must be
+  `https://<host>/api/v1/public/purchase/payments/callback`).
+- **Not implemented yet:** per-IP rate limiting / CAPTCHA on these anonymous endpoints; the real eTA client; fallback status
+  polling against Tingg when the webhook is lost; Minet sync for visitors activated after creation (the sync listener only
+  runs on `VisitorCreatedEvent` and skips visitors without a certificate serial); localized emails by `locale`.
+
 ## OTP (Point-of-Service Verification)
 
 The `otp` package issues six-digit email codes used to confirm a visitor's
@@ -2595,6 +2744,10 @@ Main Menu → 1. Find Hospital
   `auth` feature).
 - **CORS:** the API sets no CORS headers itself; allowed browser origins are
   configured at the nginx reverse proxy on the dev server.
+- `/api/v1/public/purchase/**` is `permitAll` in `SecurityConfig` (visitor self-purchase; see
+  [Public Visitor Purchase](#public-visitor-purchase)). These endpoints are anonymous, so they take no
+  identity from the client, return no personal data from the status endpoint, and re-verify every
+  Cellulant callback with Tingg.
 - Passwords are hashed with BCrypt (`PasswordEncoder` bean in
   `SecurityConfig`).
 - **Field-level encryption at rest (`common/crypto`):** sensitive PII and
@@ -2607,7 +2760,7 @@ Main Menu → 1. Find Hospital
   write).
   - `visitor.Visitor`: `fullName`, `passportNumber`, `dateOfBirth`,
     `nationality`, `address`, `email`, `phoneNumber`,
-    `underlyingConditions`, `nextOfKinName`, `nextOfKinPhone`.
+    `underlyingConditions`, `nextOfKinName`, `nextOfKinPhone`, `passportExpiryDate`, `passportMrz`.
   - `biometric.BiometricVerification`: `subjectIdNumber`, `embededToken`.
   - `claim.Claim`: `description`, `prescription`, `decisionReason`.
   - `preauthorization.Preauthorization`: `serviceDescription`,

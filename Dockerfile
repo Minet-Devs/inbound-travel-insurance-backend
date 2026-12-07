@@ -22,6 +22,9 @@ COPY --from=build --chown=app:app /workspace/target/extracted/spring-boot-loader
 COPY --from=build --chown=app:app /workspace/target/extracted/snapshot-dependencies/ ./
 COPY --from=build --chown=app:app /workspace/target/extracted/application/ ./
 
+# Tesseract reads the passport MRZ for POST /api/v1/public/purchase/passport-scan
+RUN apk add --no-cache tesseract-ocr tesseract-ocr-data-eng
+
 USER app
 EXPOSE 8081
 

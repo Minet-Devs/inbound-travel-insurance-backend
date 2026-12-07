@@ -86,6 +86,30 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, "A database constraint was violated", request);
     }
 
+    @ExceptionHandler(com.travel.insurance.publicpurchase.EtaServiceUnavailableException.class)
+    public ResponseEntity<ApiError> handleEtaUnavailable(
+            com.travel.insurance.publicpurchase.EtaServiceUnavailableException ex, HttpServletRequest request) {
+        return build(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(com.travel.insurance.publicpurchase.scan.PassportScanUnavailableException.class)
+    public ResponseEntity<ApiError> handleScanUnavailable(
+            com.travel.insurance.publicpurchase.scan.PassportScanUnavailableException ex, HttpServletRequest request) {
+        return build(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(com.travel.insurance.publicpurchase.scan.TooManyScansException.class)
+    public ResponseEntity<ApiError> handleTooManyScans(
+            com.travel.insurance.publicpurchase.scan.TooManyScansException ex, HttpServletRequest request) {
+        return build(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(com.travel.insurance.cellulant.CellulantClientException.class)
+    public ResponseEntity<ApiError> handleCellulantClient(
+            com.travel.insurance.cellulant.CellulantClientException ex, HttpServletRequest request) {
+        return build(HttpStatus.BAD_GATEWAY, "Cellulant error: " + ex.getMessage(), request);
+    }
+
     @ExceptionHandler(ExchangeRateUnavailableException.class)
     public ResponseEntity<ApiError> handleExchangeRateUnavailable(
             ExchangeRateUnavailableException ex, HttpServletRequest request) {
