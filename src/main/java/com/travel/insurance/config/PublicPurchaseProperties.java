@@ -25,8 +25,14 @@ public class PublicPurchaseProperties {
 
     private UUID policyId;
 
-    /** Base URL of the visitor web app, used for the post-payment redirect. */
-    private String frontendUrl;
+    /**
+     * Public base URL of this backend. Tingg redirects the visitor to the result pages served under it
+     * ({@code /api/v1/public/purchase/payment-result/success|fail}); must be a public https URL.
+     */
+    private String publicBaseUrl = "https://api-dev.kenyacares.minet.co.ke";
+
+    /** Where the "Continue" button on the result pages leads (the visitor web app). */
+    private String appUrl = "https://app.inboundtravelhealthinsurance.ke/login";
 
     private BigDecimal adultPremium = new BigDecimal("44.00");
     private BigDecimal minorPremium = new BigDecimal("22.00");
@@ -34,10 +40,22 @@ public class PublicPurchaseProperties {
 
     /**
      * Currency the visitor is actually charged in. Prices are held in {@code currency}; when this differs, the
-     * amount is converted at the live rate each time a payment is started. Tingg accepts only the currencies
+     * amount is converted at the fixed {@code exchangeRate} each time a payment is started. Tingg accepts only the currencies
      * enabled for the merchant's country (KES for Kenya).
      */
     private String paymentCurrency = "KES";
+
+    /**
+     * TEMPORARY: the phone number sent to Tingg instead of the visitor's own. Tingg's card form refused
+     * non-Kenyan numbers for the Kenya merchant account. Set it empty to send the visitor's number again.
+     */
+    private String paymentPhone = "254700000000";
+
+    /**
+     * Fixed rate used when {@code paymentCurrency} differs from {@code currency}: units of the payment currency per
+     * one unit of the price currency (KES per USD). There is no exchange-rate API; update it when the rate moves.
+     */
+    private BigDecimal exchangeRate = new BigDecimal("130.00");
 
     /** How long an unpaid application is kept before it is expired and its quota released. */
     private Duration applicationExpiry = Duration.ofHours(24);

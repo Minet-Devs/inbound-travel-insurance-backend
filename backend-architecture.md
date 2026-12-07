@@ -2204,16 +2204,19 @@ payment, which triggers the existing certificate email. Contract used by the VMI
     → `201 {applicationId, reference (VIS-nnnnnn), status: PENDING_PAYMENT, amount, currency}`.
     Errors: `400` validation, `409` passport already registered, `413` file too large, `415` bad type, `503` eTA down.
   - `POST /api/v1/public/purchase/applications/{id}/payment` → `{checkoutUrl, chargedAmount, chargedCurrency,
-    exchangeRate}`. The price (USD) comes from the application and is **converted at the live rate** (uncached
-    `CurrencyConversionService.getLiveExchangeRate`) into `app.public-purchase.payment-currency` (default `KES`; Tingg only accepts the
-    currencies enabled for the merchant's country, `USD` fails for `KE`) before the checkout link is requested, rounded to 2 dp
-    half-up; the visitor sees `chargedAmount`/`chargedCurrency` at Tingg. Rate source down → `503` and no attempt is created.
-    If payment currency = price currency there is no conversion (rate 1). `404` unknown, `409` already paid or expired. Each call
+    exchangeRate}`. The price (USD) comes from the application and is **converted at a fixed rate**
+    (`app.public-purchase.exchange-rate`, env `PUBLIC_PURCHASE_EXCHANGE_RATE`, default `130.00` KES per USD; there is no exchange-rate
+    API for purchases, so update it when the rate moves) into `app.public-purchase.payment-currency` (default `KES`; Tingg only
+    accepts the currencies enabled for the merchant's country, `USD` fails for `KE`) before the checkout link is requested, rounded to
+    2 dp half-up; the visitor sees `chargedAmount`/`chargedCurrency` at Tingg. A missing or non-positive rate → `409` and no attempt is
+    created. If payment currency = price currency there is no conversion (rate 1). `404` unknown, `409` already paid or expired. Each call
     creates a new `PurchasePaymentAttempt` with its own rate; the callback amount check uses that attempt's charged amount/currency
     (older attempts without them fall back to the application price).
   - `GET /api/v1/public/purchase/applications/{id}/payment-status` → `{status: PENDING|PAID|FAILED, reference,
     amount, currency, paymentReference?}`; no personal data. `FAILED` = latest attempt failed or the application expired.
   - `POST /api/v1/public/purchase/payments/callback` — Cellulant's payment notification (not called by the browser).
+  - `GET /api/v1/public/purchase/payment-result/{success|fail}` — static HTML pages the visitor lands on after the Tingg checkout
+    (the success page says the payment is being confirmed; it does not prove payment). Any other outcome → `404`.
     Replies in Tingg's ack format: `183` processed, `180` not processed.
 - **Server-side rules** (`PublicPurchaseServiceImpl.validate`): `KEN` rejected; passport `^[A-Z0-9]{6,12}$` (upper-cased);
   passport expiry ≥ `dateIn` + 6 months; `dateOfBirth` ≥ 1900-01-01 and past; `dateIn` ≥ today (Africa/Nairobi);
@@ -2279,9 +2282,12 @@ payment, which triggers the existing certificate email. Contract used by the VMI
   insurers/policies at all `409` "Public purchase is not configured". `PUBLIC_PURCHASE_POLICY_IDS` (comma-separated) optionally
   restricts the rotation to those policies (`PUBLIC_PURCHASE_POLICY_ID` is the single-policy form). With one candidate there is no
   rotation. Concurrent requests can occasionally pick the same insurer (the counter is not locked).
-- **Config / env vars:** `PUBLIC_PURCHASE_POLICY_IDS` / `PUBLIC_PURCHASE_POLICY_ID` (optional; restrict the round robin, see above), `PUBLIC_PURCHASE_FRONTEND_URL` (post-payment redirect base,
-  `{url}/purchase/return?application={id}`), `PUBLIC_PURCHASE_ADULT_PREMIUM`, `PUBLIC_PURCHASE_MINOR_PREMIUM`,
-  `PUBLIC_PURCHASE_CURRENCY` (price currency), `PUBLIC_PURCHASE_PAYMENT_CURRENCY` (charged currency, default `KES`), `PUBLIC_PURCHASE_APPLICATION_EXPIRY`, `PUBLIC_PURCHASE_EXPIRY_JOB_INTERVAL`,
+- **Config / env vars:** `PUBLIC_PURCHASE_POLICY_IDS` / `PUBLIC_PURCHASE_POLICY_ID` (optional; restrict the round robin, see above), `PUBLIC_PURCHASE_BASE_URL` (public https base URL of this backend, default
+  `https://api-dev.kenyacares.minet.co.ke`; Tingg redirects the visitor to `{base}/api/v1/public/purchase/payment-result/success` or
+  `/fail`, small static HTML pages served by `PaymentResultController`; Tingg's card form returned 403 for an `http://localhost`
+  return URL), `PUBLIC_PURCHASE_APP_URL` (target of the Continue button on those pages, default
+  `https://app.inboundtravelhealthinsurance.ke/login`), `PUBLIC_PURCHASE_ADULT_PREMIUM`, `PUBLIC_PURCHASE_MINOR_PREMIUM`,
+  `PUBLIC_PURCHASE_CURRENCY` (price currency), `PUBLIC_PURCHASE_PAYMENT_CURRENCY` (charged currency, default `KES`), `PUBLIC_PURCHASE_EXCHANGE_RATE` (fixed KES per USD, default `130.00`), `PUBLIC_PURCHASE_PAYMENT_PHONE` (**temporary** stand-in phone sent to Tingg instead of the visitor's, default `254700000000`, because Tingg's card form refused non-Kenyan numbers; set empty to send the visitor's own), `PUBLIC_PURCHASE_APPLICATION_EXPIRY`, `PUBLIC_PURCHASE_EXPIRY_JOB_INTERVAL`,
   `PUBLIC_PURCHASE_ETA_STUB_PAID_PASSPORTS`, plus the `CELLULANT_*` settings above (`CELLULANT_WEBHOOK_URL` must be
   `https://<host>/api/v1/public/purchase/payments/callback`).
 - **Not implemented yet:** per-IP rate limiting / CAPTCHA on these anonymous endpoints; the real eTA client; fallback status

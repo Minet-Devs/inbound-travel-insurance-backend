@@ -19,8 +19,6 @@ import com.travel.insurance.publicpurchase.dto.PaymentStatusResponse;
 import com.travel.insurance.publicpurchase.dto.PurchaseApplicationRequest;
 import com.travel.insurance.publicpurchase.dto.PurchaseApplicationResponse;
 import com.travel.insurance.insurer.Insurer;
-import com.travel.insurance.common.exception.ExchangeRateUnavailableException;
-import com.travel.insurance.common.service.CurrencyConversionService;
 import com.travel.insurance.insurer.InsurerService;
 import com.travel.insurance.insurer.dto.InsurerResponse;
 import com.travel.insurance.policy.PolicyService;
@@ -88,8 +86,6 @@ class PublicPurchaseServiceImplTest {
     @Mock
     private CellulantCheckoutService cellulantCheckoutService;
     @Mock
-    private CurrencyConversionService currencyConversionService;
-    @Mock
     private EtaVerificationClient etaClient;
     @Mock
     private MrzVerifier mrzVerifier;
@@ -112,11 +108,10 @@ class PublicPurchaseServiceImplTest {
     @BeforeEach
     void setUp() {
         properties.setPolicyId(policyId);
-        properties.setFrontendUrl("https://app.example");
         properties.setPaymentCurrency("USD");
         cellulantProperties.setVerifyCallbacks(true);
         service = new PublicPurchaseServiceImpl(properties, cellulantProperties, applicationRepository,
-                attemptRepository, visitorService, policyService, insurerService, documentService, cellulantCheckoutService, currencyConversionService, etaClient,
+                attemptRepository, visitorService, policyService, insurerService, documentService, cellulantCheckoutService, etaClient,
                 mrzVerifier, fileValidator, transactionTemplate);
 
         when(transactionTemplate.execute(any())).thenAnswer(
@@ -558,12 +553,13 @@ class PublicPurchaseServiceImplTest {
         assertThat(link.getValue().currencyCode()).isEqualTo("USD");
         assertThat(link.getValue().accountNumber()).isEqualTo("VIS-123456");
         assertThat(link.getValue().customerEmail()).isEqualTo("jane@example.com");
-        assertThat(link.getValue().msisdn()).isEqualTo("+447700900123");
+        assertThat(link.getValue().msisdn()).isEqualTo("254700000000");
         assertThat(link.getValue().customerFirstName()).isEqualTo("Jane");
         assertThat(link.getValue().customerLastName()).isEqualTo("Doe");
-        String returnUrl = "https://app.example/purchase/return?application=" + applicationId;
-        assertThat(link.getValue().successRedirectUrl()).isEqualTo(returnUrl);
-        assertThat(link.getValue().failRedirectUrl()).isEqualTo(returnUrl);
+        assertThat(link.getValue().successRedirectUrl()).isEqualTo(
+                "https://api-dev.kenyacares.minet.co.ke/api/v1/public/purchase/payment-result/success");
+        assertThat(link.getValue().failRedirectUrl()).isEqualTo(
+                "https://api-dev.kenyacares.minet.co.ke/api/v1/public/purchase/payment-result/fail");
         ArgumentCaptor<PurchasePaymentAttempt> attempt = ArgumentCaptor.forClass(PurchasePaymentAttempt.class);
         verify(attemptRepository).save(attempt.capture());
         assertThat(attempt.getValue().getApplicationId()).isEqualTo(applicationId);
@@ -573,12 +569,12 @@ class PublicPurchaseServiceImplTest {
     }
 
     @Test
-    void startPaymentConvertsThePriceAtTheLiveRateIntoThePaymentCurrency() {
+    void startPaymentConvertsThePriceAtTheConfiguredRateIntoThePaymentCurrency() {
         properties.setPaymentCurrency("kes");
+        properties.setExchangeRate(new BigDecimal("129.4321"));
         PurchaseApplication application = application(PurchaseApplicationStatus.PENDING_PAYMENT);
         when(applicationRepository.findById(applicationId)).thenReturn(Optional.of(application));
         when(visitorService.getById(visitorId)).thenReturn(visitorResponse());
-        when(currencyConversionService.getLiveExchangeRate("USD", "KES")).thenReturn(new BigDecimal("129.4321"));
         when(cellulantCheckoutService.createCheckoutLink(any()))
                 .thenReturn(new CheckoutLinkResponse("tx", "https://pay.example/checkout"));
 
@@ -602,6 +598,22 @@ class PublicPurchaseServiceImplTest {
     }
 
     @Test
+    void startPaymentSendsTheVisitorsOwnPhoneWhenNoStandInIsConfigured() {
+        properties.setPaymentPhone("");
+        when(applicationRepository.findById(applicationId))
+                .thenReturn(Optional.of(application(PurchaseApplicationStatus.PENDING_PAYMENT)));
+        when(visitorService.getById(visitorId)).thenReturn(visitorResponse());
+        when(cellulantCheckoutService.createCheckoutLink(any()))
+                .thenReturn(new CheckoutLinkResponse("tx", "https://pay.example/checkout"));
+
+        service.startPayment(applicationId);
+
+        ArgumentCaptor<CheckoutLinkRequest> link = ArgumentCaptor.forClass(CheckoutLinkRequest.class);
+        verify(cellulantCheckoutService).createCheckoutLink(link.capture());
+        assertThat(link.getValue().msisdn()).isEqualTo("+447700900123");
+    }
+
+    @Test
     void startPaymentDoesNotConvertWhenThePaymentCurrencyIsThePriceCurrency() {
         PurchaseApplication application = application(PurchaseApplicationStatus.PENDING_PAYMENT);
         when(applicationRepository.findById(applicationId)).thenReturn(Optional.of(application));
@@ -612,20 +624,34 @@ class PublicPurchaseServiceImplTest {
         var response = service.startPayment(applicationId);
 
         assertThat(response.exchangeRate()).isEqualByComparingTo("1");
-        verifyNoInteractions(currencyConversionService);
+        assertThat(response.chargedAmount()).isEqualByComparingTo("44.00");
     }
 
     @Test
-    void startPaymentFailsWithoutCreatingACheckoutWhenTheRateIsUnavailable() {
+    void startPaymentUsesTheDefaultFixedRateWhenNoneIsConfigured() {
         properties.setPaymentCurrency("KES");
         when(applicationRepository.findById(applicationId))
                 .thenReturn(Optional.of(application(PurchaseApplicationStatus.PENDING_PAYMENT)));
         when(visitorService.getById(visitorId)).thenReturn(visitorResponse());
-        when(currencyConversionService.getLiveExchangeRate("USD", "KES"))
-                .thenThrow(new ExchangeRateUnavailableException("down"));
+        when(cellulantCheckoutService.createCheckoutLink(any()))
+                .thenReturn(new CheckoutLinkResponse("tx", "https://pay.example/checkout"));
+
+        var response = service.startPayment(applicationId);
+
+        assertThat(response.exchangeRate()).isEqualByComparingTo("130.00");
+        assertThat(response.chargedAmount()).isEqualByComparingTo("5720.00");
+    }
+
+    @Test
+    void startPaymentFailsWithoutCreatingACheckoutWhenTheRateIsInvalid() {
+        properties.setPaymentCurrency("KES");
+        properties.setExchangeRate(BigDecimal.ZERO);
+        when(applicationRepository.findById(applicationId))
+                .thenReturn(Optional.of(application(PurchaseApplicationStatus.PENDING_PAYMENT)));
+        when(visitorService.getById(visitorId)).thenReturn(visitorResponse());
 
         assertThatThrownBy(() -> service.startPayment(applicationId))
-                .isInstanceOf(ExchangeRateUnavailableException.class);
+                .isInstanceOf(IllegalStateException.class).hasMessage("Public purchase exchange rate is not configured");
         verifyNoInteractions(cellulantCheckoutService);
         verify(attemptRepository, never()).save(any());
     }

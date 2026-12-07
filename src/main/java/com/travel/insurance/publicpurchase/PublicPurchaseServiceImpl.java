@@ -19,7 +19,6 @@ import com.travel.insurance.publicpurchase.dto.PaymentStatusResponse;
 import com.travel.insurance.publicpurchase.dto.PurchaseApplicationRequest;
 import com.travel.insurance.publicpurchase.dto.PurchaseApplicationResponse;
 import com.travel.insurance.visitor.Gender;
-import com.travel.insurance.common.service.CurrencyConversionService;
 import com.travel.insurance.insurer.InsurerService;
 import com.travel.insurance.insurer.dto.InsurerResponse;
 import com.travel.insurance.policy.PolicyService;
@@ -80,7 +79,6 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
     private final InsurerService insurerService;
     private final DocumentService documentService;
     private final CellulantCheckoutService cellulantCheckoutService;
-    private final CurrencyConversionService currencyConversionService;
     private final EtaVerificationClient etaVerificationClient;
     private final MrzVerifier mrzVerifier;
     private final UploadedFileValidator fileValidator;
@@ -164,17 +162,22 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
         attempt.setApplicationId(application.getId());
         attempt.setMerchantTransactionId(CellulantCheckoutServiceImpl.newMerchantTransactionId());
         String[] names = splitName(visitor.fullName());
-        String returnUrl = properties.getFrontendUrl() + "/purchase/return?application=" + application.getId();
+        String resultBase = properties.getPublicBaseUrl().replaceAll("/+$", "") + "/api/v1/public/purchase/payment-result/";
+        String successUrl = resultBase + "success";
+        String failUrl = resultBase + "fail";
         String chargeCurrency = properties.getPaymentCurrency().toUpperCase(Locale.ROOT);
         BigDecimal rate = application.getCurrency().equalsIgnoreCase(chargeCurrency) ? BigDecimal.ONE
-                : currencyConversionService.getLiveExchangeRate(application.getCurrency(), chargeCurrency);
+                : properties.getExchangeRate();
+        if (rate == null || rate.signum() <= 0) {
+            throw new IllegalStateException("Public purchase exchange rate is not configured");
+        }
         BigDecimal chargeAmount = application.getAmount().multiply(rate).setScale(2, RoundingMode.HALF_UP);
         attempt.setAmount(chargeAmount);
         attempt.setCurrency(chargeCurrency);
         attempt.setExchangeRate(rate);
         var link = cellulantCheckoutService.createCheckoutLink(new CheckoutLinkRequest(
                 chargeAmount, chargeCurrency, application.getReference(),
-                visitor.phoneNumber(), names[0], names[1], visitor.email(), returnUrl, returnUrl,
+                paymentPhone(visitor), names[0], names[1], visitor.email(), successUrl, failUrl,
                 "Inbound travel medical insurance " + application.getReference(),
                 attempt.getMerchantTransactionId()));
         attempt.setCheckoutUrl(link.paymentUrl());
@@ -459,6 +462,12 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
             }
         }
         throw new IllegalStateException("Could not allocate a purchase reference");
+    }
+
+    /** The number sent to Tingg: the configured stand-in while set, otherwise the visitor's own. */
+    private String paymentPhone(VisitorResponse visitor) {
+        String configured = properties.getPaymentPhone();
+        return configured != null && !configured.isBlank() ? configured.trim() : visitor.phoneNumber();
     }
 
     private static String[] splitName(String fullName) {
