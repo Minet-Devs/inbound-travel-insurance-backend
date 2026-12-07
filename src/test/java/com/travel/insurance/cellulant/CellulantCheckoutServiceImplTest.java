@@ -72,7 +72,7 @@ class CellulantCheckoutServiceImplTest {
         assertThat(payload.get("accountNumber").asText()).isEqualTo("ACC-1");
         assertThat(payload.get("serviceCode").asText()).isEqualTo("SVC");
         assertThat(payload.get("countryCode").asText()).isEqualTo("KE");
-        assertThat(payload.get("MSISDN").asText()).isEqualTo("+254700000000");
+        assertThat(payload.get("MSISDN").asText()).isEqualTo("254700000000");
         assertThat(payload.get("customerFirstName").asText()).isEqualTo("Jane");
         assertThat(payload.get("customerLastName").asText()).isEqualTo("Traveler");
         assertThat(payload.get("customerEmail").asText()).isEqualTo("jane@example.com");
@@ -130,5 +130,23 @@ class CellulantCheckoutServiceImplTest {
         assertThatThrownBy(() -> service.queryPaymentStatus("TX-1"))
                 .isInstanceOf(CellulantClientException.class)
                 .hasMessage("Cellulant status API is not configured");
+    }
+
+    @Test
+    void normalizesPhoneNumbersToDigitsOnlyInternationalForm() {
+        assertThat(service.normalizeMsisdn("+254748640310")).isEqualTo("254748640310");
+        assertThat(service.normalizeMsisdn("+254 748-640 310")).isEqualTo("254748640310");
+        assertThat(service.normalizeMsisdn("254748640310")).isEqualTo("254748640310");
+        assertThat(service.normalizeMsisdn("0748640310")).isEqualTo("254748640310");
+        assertThat(service.normalizeMsisdn("00254748640310")).isEqualTo("254748640310");
+        assertThat(service.normalizeMsisdn("+44 7700 900123")).isEqualTo("447700900123");
+        assertThat(service.normalizeMsisdn(null)).isEmpty();
+    }
+
+    @Test
+    void doesNotPrefixLocalNumbersWhenTheMerchantCountryIsNotKenya() {
+        properties.setCountryCode("UG");
+
+        assertThat(service.normalizeMsisdn("0772000000")).isEqualTo("0772000000");
     }
 }

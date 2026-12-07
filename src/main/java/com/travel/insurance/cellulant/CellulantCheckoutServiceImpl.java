@@ -37,7 +37,7 @@ public class CellulantCheckoutServiceImpl implements CellulantCheckoutService {
         payload.put("accountNumber", request.accountNumber());
         payload.put("serviceCode", properties.getServiceCode());
         payload.put("countryCode", properties.getCountryCode());
-        payload.put("MSISDN", request.msisdn());
+        payload.put("MSISDN", normalizeMsisdn(request.msisdn()));
         payload.put("customerFirstName", request.customerFirstName());
         payload.put("customerLastName", request.customerLastName());
         payload.put("customerEmail", request.customerEmail());
@@ -85,5 +85,20 @@ public class CellulantCheckoutServiceImpl implements CellulantCheckoutService {
     /** Tingg rejects an order id containing special characters (a hyphenated UUID fails), so only letters and digits. */
     public static String newMerchantTransactionId() {
         return UUID.randomUUID().toString().replace("-", "");
+    }
+
+    /**
+     * Tingg expects the number as digits only, in international form without a leading "+" (254712345678). Spaces,
+     * dashes and "+" are removed, a "00" international prefix is dropped, and a Kenyan local number (0712345678) gets
+     * the 254 prefix when the merchant country is Kenya.
+     */
+    String normalizeMsisdn(String msisdn) {
+        String digits = msisdn == null ? "" : msisdn.replaceAll("\\D", "");
+        if (digits.startsWith("00")) {
+            digits = digits.substring(2);
+        } else if (digits.startsWith("0") && "KE".equalsIgnoreCase(properties.getCountryCode())) {
+            digits = "254" + digits.substring(1);
+        }
+        return digits;
     }
 }
