@@ -20,6 +20,7 @@ import com.travel.insurance.publicpurchase.dto.PurchaseApplicationRequest;
 import com.travel.insurance.publicpurchase.dto.PurchaseApplicationResponse;
 import com.travel.insurance.insurer.Insurer;
 import com.travel.insurance.insurer.InsurerService;
+import com.travel.insurance.insurer.dto.InsurerResponse;
 import com.travel.insurance.policy.PolicyService;
 import com.travel.insurance.policy.PolicyStatus;
 import com.travel.insurance.policy.dto.PolicyResponse;
@@ -443,6 +444,54 @@ class PublicPurchaseServiceImplTest {
     void aSinglePolicyIsUsedWithoutLookingUpTheInsurer() {
         assertThat(policyUsedForNextApplication()).isEqualTo(policyId);
         verify(insurerService, never()).getEntityById(any());
+    }
+
+    private InsurerResponse insurerResponse(UUID id, UUID policy, Long tokens) {
+        return new InsurerResponse(id, policy, "Insurer", null, null, null, null, tokens, null, null, null, null,
+                null, null, null, null);
+    }
+
+    @Test
+    void withNoConfiguredPoliciesPurchasesRotateOverEveryInsurersPolicy() {
+        properties.setPolicyId(null);
+        UUID p1 = UUID.randomUUID();
+        UUID p2 = UUID.randomUUID();
+        UUID p3 = UUID.randomUUID();
+        UUID noPolicy = UUID.randomUUID();
+        UUID[] ids = {new UUID(0, 1), new UUID(0, 2), new UUID(0, 3), new UUID(0, 4)};
+        when(insurerService.listAll()).thenReturn(java.util.List.of(
+                insurerResponse(ids[2], p3, 9L), insurerResponse(ids[0], p1, 9L),
+                insurerResponse(ids[3], null, 9L), insurerResponse(ids[1], p2, 9L)));
+
+        when(applicationRepository.count()).thenReturn(0L);
+        assertThat(policyUsedForNextApplication()).isEqualTo(p1);
+        when(applicationRepository.count()).thenReturn(1L);
+        assertThat(policyUsedForNextApplication()).isEqualTo(p2);
+        when(applicationRepository.count()).thenReturn(2L);
+        assertThat(policyUsedForNextApplication()).isEqualTo(p3);
+        when(applicationRepository.count()).thenReturn(3L);
+        assertThat(policyUsedForNextApplication()).isEqualTo(p1);
+    }
+
+    @Test
+    void withNoConfiguredPoliciesAnInsurerWithoutTokensIsSkipped() {
+        properties.setPolicyId(null);
+        UUID empty = UUID.randomUUID();
+        UUID ok = UUID.randomUUID();
+        when(insurerService.listAll()).thenReturn(java.util.List.of(
+                insurerResponse(new UUID(0, 1), empty, 0L), insurerResponse(new UUID(0, 2), ok, 4L)));
+        when(applicationRepository.count()).thenReturn(0L);
+
+        assertThat(policyUsedForNextApplication()).isEqualTo(ok);
+    }
+
+    @Test
+    void withNoConfiguredPoliciesAndNoInsurersThePurchaseIsNotConfigured() {
+        properties.setPolicyId(null);
+        when(insurerService.listAll()).thenReturn(java.util.List.of());
+
+        assertThatThrownBy(() -> service.createApplication(request(), bioPage, face))
+                .isInstanceOf(IllegalStateException.class).hasMessage("Public purchase is not configured");
     }
 
     @Test

@@ -17,8 +17,9 @@ import java.util.UUID;
 public class PublicPurchaseProperties {
 
     /**
-     * Policies public purchases are shared across, round robin: each new purchase goes to the next policy's insurer,
-     * skipping insurers with no policy tokens left. {@code policyId} is the single-policy form of the same setting.
+     * Optional restriction. By default public purchases rotate round robin over every insurer in the system (each
+     * insurer's policy), skipping insurers with no policy tokens left. Set this to rotate over only these policies;
+     * {@code policyId} is the single-policy form.
      */
     private List<UUID> policyIds = new ArrayList<>();
 
