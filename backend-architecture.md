@@ -2211,8 +2211,8 @@ payment, which triggers the existing certificate email. Contract used by the VMI
   `dateOut` > `dateIn` (plus the existing 1–365 day cover rule in `VisitorServiceImpl`); E.164 phones; gender `MALE|FEMALE`;
   reason for travel in `TOURISM BUSINESS FAMILY CONFERENCE STUDY OTHER`. Non-EAC nationals: the eTA is re-checked server-side;
   with `app.public-purchase.eta.enforce=true` `NOT_FOUND` → `400` and nothing is saved, but enforcement is **off by default**
-  (the result is only recorded in `etaReference`, and an eTA source outage is ignored). The existing `VisitorServiceImpl` exemption (KEN + `UGA TZA RWA BDI SSD COD`)
-  still applies, so those nationalities are rejected at visitor creation.
+  (the result is only recorded in `etaReference`, and an eTA source outage is ignored). EAC nationals (other than Kenya) are exempt from the eTA only,
+  not from insurance: they buy cover like anyone else. Only `KEN` is rejected.
 - **Premium:** flat for the stay, by whole years on `dateIn`: `< 18` → `app.public-purchase.minor-premium` (22), else
   `adult-premium` (44), currency `app.public-purchase.currency` (USD). The client never sends a price.
 - **Passport scan (prefill):** `POST /api/v1/public/purchase/passport-scan` (multipart part `passportBioPage`: JPEG/PNG/PDF ≤ 5 MB, public)

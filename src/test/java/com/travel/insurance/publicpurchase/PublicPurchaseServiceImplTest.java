@@ -33,6 +33,8 @@ import com.travel.insurance.visitor.dto.VisitorResponse;
 import com.travel.insurance.visitor.dto.VisitorStatusUpdate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -241,9 +243,10 @@ class PublicPurchaseServiceImplTest {
         assertThat(adult.amount()).isEqualByComparingTo("44.00");
     }
 
-    @Test
-    void eacNationalsSkipTheEtaCheck() {
-        service.createApplication(request("SOM", "A1234567", LocalDate.of(1990, 2, 14), Gender.FEMALE, false, null),
+    @ParameterizedTest
+    @ValueSource(strings = {"UGA", "TZA", "RWA", "BDI", "SSD", "COD", "SOM"})
+    void eacNationalsSkipTheEtaCheckButStillBuyCover(String nationality) {
+        service.createApplication(request(nationality, "A1234567", LocalDate.of(1990, 2, 14), Gender.FEMALE, false, null),
                 bioPage, face);
 
         verifyNoInteractions(etaClient);
