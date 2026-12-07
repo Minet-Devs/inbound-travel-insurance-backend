@@ -2,6 +2,7 @@ package com.travel.insurance.publicpurchase;
 
 import com.travel.insurance.cellulant.CellulantClientException;
 import com.travel.insurance.cellulant.CellulantCheckoutService;
+import com.travel.insurance.cellulant.CellulantCheckoutServiceImpl;
 import com.travel.insurance.cellulant.dto.CellulantPaymentStatus;
 import com.travel.insurance.cellulant.dto.CheckoutLinkRequest;
 import com.travel.insurance.common.exception.ResourceNotFoundException;
@@ -161,7 +162,7 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
 
         PurchasePaymentAttempt attempt = new PurchasePaymentAttempt();
         attempt.setApplicationId(application.getId());
-        attempt.setMerchantTransactionId(UUID.randomUUID().toString());
+        attempt.setMerchantTransactionId(CellulantCheckoutServiceImpl.newMerchantTransactionId());
         String[] names = splitName(visitor.fullName());
         String returnUrl = properties.getFrontendUrl() + "/purchase/return?application=" + application.getId();
         String chargeCurrency = properties.getPaymentCurrency().toUpperCase(Locale.ROOT);
