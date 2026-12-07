@@ -553,7 +553,7 @@ class PublicPurchaseServiceImplTest {
         assertThat(link.getValue().currencyCode()).isEqualTo("USD");
         assertThat(link.getValue().accountNumber()).isEqualTo("VIS-123456");
         assertThat(link.getValue().customerEmail()).isEqualTo("jane@example.com");
-        assertThat(link.getValue().msisdn()).isEqualTo("+447700900123");
+        assertThat(link.getValue().msisdn()).isEqualTo("254700000000");
         assertThat(link.getValue().customerFirstName()).isEqualTo("Jane");
         assertThat(link.getValue().customerLastName()).isEqualTo("Doe");
         assertThat(link.getValue().successRedirectUrl()).isEqualTo(
@@ -595,6 +595,22 @@ class PublicPurchaseServiceImplTest {
         // The application keeps its USD price.
         assertThat(application.getAmount()).isEqualByComparingTo("44.00");
         assertThat(application.getCurrency()).isEqualTo("USD");
+    }
+
+    @Test
+    void startPaymentSendsTheVisitorsOwnPhoneWhenNoStandInIsConfigured() {
+        properties.setPaymentPhone("");
+        when(applicationRepository.findById(applicationId))
+                .thenReturn(Optional.of(application(PurchaseApplicationStatus.PENDING_PAYMENT)));
+        when(visitorService.getById(visitorId)).thenReturn(visitorResponse());
+        when(cellulantCheckoutService.createCheckoutLink(any()))
+                .thenReturn(new CheckoutLinkResponse("tx", "https://pay.example/checkout"));
+
+        service.startPayment(applicationId);
+
+        ArgumentCaptor<CheckoutLinkRequest> link = ArgumentCaptor.forClass(CheckoutLinkRequest.class);
+        verify(cellulantCheckoutService).createCheckoutLink(link.capture());
+        assertThat(link.getValue().msisdn()).isEqualTo("+447700900123");
     }
 
     @Test

@@ -177,7 +177,7 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
         attempt.setExchangeRate(rate);
         var link = cellulantCheckoutService.createCheckoutLink(new CheckoutLinkRequest(
                 chargeAmount, chargeCurrency, application.getReference(),
-                visitor.phoneNumber(), names[0], names[1], visitor.email(), successUrl, failUrl,
+                paymentPhone(visitor), names[0], names[1], visitor.email(), successUrl, failUrl,
                 "Inbound travel medical insurance " + application.getReference(),
                 attempt.getMerchantTransactionId()));
         attempt.setCheckoutUrl(link.paymentUrl());
@@ -462,6 +462,12 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
             }
         }
         throw new IllegalStateException("Could not allocate a purchase reference");
+    }
+
+    /** The number sent to Tingg: the configured stand-in while set, otherwise the visitor's own. */
+    private String paymentPhone(VisitorResponse visitor) {
+        String configured = properties.getPaymentPhone();
+        return configured != null && !configured.isBlank() ? configured.trim() : visitor.phoneNumber();
     }
 
     private static String[] splitName(String fullName) {

@@ -2284,7 +2284,7 @@ payment, which triggers the existing certificate email. Contract used by the VMI
   `/fail`, small static HTML pages served by `PaymentResultController`; Tingg's card form returned 403 for an `http://localhost`
   return URL), `PUBLIC_PURCHASE_APP_URL` (target of the Continue button on those pages, default
   `https://app.inboundtravelhealthinsurance.ke/login`), `PUBLIC_PURCHASE_ADULT_PREMIUM`, `PUBLIC_PURCHASE_MINOR_PREMIUM`,
-  `PUBLIC_PURCHASE_CURRENCY` (price currency), `PUBLIC_PURCHASE_PAYMENT_CURRENCY` (charged currency, default `KES`), `PUBLIC_PURCHASE_EXCHANGE_RATE` (fixed KES per USD, default `130.00`), `PUBLIC_PURCHASE_APPLICATION_EXPIRY`, `PUBLIC_PURCHASE_EXPIRY_JOB_INTERVAL`,
+  `PUBLIC_PURCHASE_CURRENCY` (price currency), `PUBLIC_PURCHASE_PAYMENT_CURRENCY` (charged currency, default `KES`), `PUBLIC_PURCHASE_EXCHANGE_RATE` (fixed KES per USD, default `130.00`), `PUBLIC_PURCHASE_PAYMENT_PHONE` (**temporary** stand-in phone sent to Tingg instead of the visitor's, default `254700000000`, because Tingg's card form refused non-Kenyan numbers; set empty to send the visitor's own), `PUBLIC_PURCHASE_APPLICATION_EXPIRY`, `PUBLIC_PURCHASE_EXPIRY_JOB_INTERVAL`,
   `PUBLIC_PURCHASE_ETA_STUB_PAID_PASSPORTS`, plus the `CELLULANT_*` settings above (`CELLULANT_WEBHOOK_URL` must be
   `https://<host>/api/v1/public/purchase/payments/callback`).
 - **Not implemented yet:** per-IP rate limiting / CAPTCHA on these anonymous endpoints; the real eTA client; fallback status

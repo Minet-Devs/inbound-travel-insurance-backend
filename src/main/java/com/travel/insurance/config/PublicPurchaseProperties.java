@@ -46,6 +46,12 @@ public class PublicPurchaseProperties {
     private String paymentCurrency = "KES";
 
     /**
+     * TEMPORARY: the phone number sent to Tingg instead of the visitor's own. Tingg's card form refused
+     * non-Kenyan numbers for the Kenya merchant account. Set it empty to send the visitor's number again.
+     */
+    private String paymentPhone = "254700000000";
+
+    /**
      * Fixed rate used when {@code paymentCurrency} differs from {@code currency}: units of the payment currency per
      * one unit of the price currency (KES per USD). There is no exchange-rate API; update it when the rate moves.
      */
