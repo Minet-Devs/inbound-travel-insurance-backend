@@ -2468,7 +2468,8 @@ paginated JSON (for UI tables), PDF, or Excel.
 
 - **Endpoint**: `GET /api/v1/reports/visitors/excel` — XLSX download
   (`visitors-report.xlsx`, single `Visitors` sheet).
-- **Columns**: Visitor Name, Gender, Passport Number, Nationality, Travel
+- **Columns**: Visitor Name, Gender, Age (numeric cell: age at the travel start date `dateIn`, the age used for the premium
+  tier, i.e. `Visitor.age`; blank when unknown), Passport Number, Nationality, Travel
   Dates (`yyyy-MM-dd to yyyy-MM-dd`, from `dateIn`/`dateOut`), Email,
   Telephone, Insurer Name (resolved via `InsurerService.namesByIds`),
   Created Date (visitor `createdDate`, UTC, `dd MMM yyyy HH:mm`).
