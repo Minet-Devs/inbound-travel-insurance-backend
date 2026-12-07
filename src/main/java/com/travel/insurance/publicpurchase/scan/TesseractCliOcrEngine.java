@@ -90,15 +90,21 @@ public class TesseractCliOcrEngine implements OcrEngine {
             }
             return output;
         } finally {
-            process.destroyForcibly();
+            kill(process);
         }
+    }
+
+    /** Kills the process and anything it spawned, since a surviving child would keep the output pipe open. */
+    private static void kill(Process process) {
+        process.descendants().forEach(ProcessHandle::destroyForcibly);
+        process.destroyForcibly();
     }
 
     private void killAfterTimeout(Process process) {
         try {
             if (!process.waitFor(properties.getTimeout().toMillis(), TimeUnit.MILLISECONDS)) {
                 log.warn("Tesseract exceeded {}; killing it", properties.getTimeout());
-                process.destroyForcibly();
+                kill(process);
             }
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
