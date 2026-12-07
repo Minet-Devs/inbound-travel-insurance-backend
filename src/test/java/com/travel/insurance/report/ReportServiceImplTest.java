@@ -296,8 +296,12 @@ class ReportServiceImplTest {
     }
 
     private VisitorResponse exportVisitor(UUID insurerId) {
+        return exportVisitor(insurerId, 36);
+    }
+
+    private VisitorResponse exportVisitor(UUID insurerId, Integer age) {
         return new VisitorResponse(visitorId, UUID.randomUUID(), insurerId, "Jane Traveler", "P1234567",
-                LocalDate.of(1990, 5, 12), 36, Gender.FEMALE, "German", "Berlin",
+                LocalDate.of(1990, 5, 12), age, Gender.FEMALE, "German", "Berlin",
                 "jane@example.com", "+254700000000",
                 LocalDate.of(2026, 8, 1), LocalDate.of(2026, 11, 1), LocalDate.of(2027, 8, 1),
                 null, "Tourism", "photo", null, VisitorStatus.ACTIVE, null, null,
@@ -320,13 +324,28 @@ class ReportServiceImplTest {
         assertThat(sheet.getLastRowNum()).isEqualTo(1);
         List<String> headers = new ArrayList<>();
         sheet.getRow(0).forEach(c -> headers.add(c.getStringCellValue()));
-        assertThat(headers).containsExactly("Visitor Name", "Gender", "Passport Number", "Nationality",
+        assertThat(headers).containsExactly("Visitor Name", "Gender", "Age", "Passport Number", "Nationality",
                 "Travel Dates", "Email", "Telephone", "Insurer Name", "Created Date");
         List<String> row = new ArrayList<>();
-        sheet.getRow(1).forEach(c -> row.add(c.getStringCellValue()));
-        assertThat(row).containsExactly("Jane Traveler", "FEMALE", "P1234567", "German",
+        sheet.getRow(1).forEach(c -> row.add(c.getCellType() == org.apache.poi.ss.usermodel.CellType.NUMERIC
+                ? String.valueOf((int) c.getNumericCellValue()) : c.getStringCellValue()));
+        assertThat(row).containsExactly("Jane Traveler", "FEMALE", "36", "P1234567", "German",
                 "2026-08-01 to 2026-11-01", "jane@example.com", "+254700000000", "Minet Insurance",
                 "05 Aug 2026 10:30");
+        // Age is a real number cell so it can be sorted and filtered in Excel.
+        assertThat(sheet.getRow(1).getCell(2).getCellType()).isEqualTo(org.apache.poi.ss.usermodel.CellType.NUMERIC);
+    }
+
+    @Test
+    void generateVisitorReportExcel_unknownAgeIsLeftBlank() throws Exception {
+        UUID insurerId = UUID.randomUUID();
+        VisitorResponse noAge = exportVisitor(insurerId, null);
+        when(visitorService.listForExport(null, null, null, null)).thenReturn(List.of(noAge));
+        when(insurerService.namesByIds(Set.of(insurerId))).thenReturn(Map.of(insurerId, "Minet Insurance"));
+
+        Sheet sheet = readSheet(reportService.generateVisitorReportExcel(null, null, null, null));
+
+        assertThat(sheet.getRow(1).getCell(2).getStringCellValue()).isEmpty();
     }
 
     @Test

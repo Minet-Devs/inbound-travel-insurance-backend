@@ -346,7 +346,7 @@ public class ReportServiceImpl implements ReportService {
         try (Workbook workbook = new XSSFWorkbook()) {
             Sheet sheet = workbook.createSheet("Visitors");
             CellStyle headerStyle = createHeaderStyle(workbook);
-            String[] headers = {"Visitor Name", "Gender", "Passport Number", "Nationality",
+            String[] headers = {"Visitor Name", "Gender", "Age", "Passport Number", "Nationality",
                     "Travel Dates", "Email", "Telephone", "Insurer Name", "Created Date"};
             Row headerRow = sheet.createRow(0);
             for (int i = 0; i < headers.length; i++) {
@@ -357,13 +357,15 @@ public class ReportServiceImpl implements ReportService {
                 Row row = sheet.createRow(rowIdx++);
                 setCell(row, 0, v.fullName(), null);
                 setCell(row, 1, v.gender(), null);
-                setCell(row, 2, v.passportNumber(), null);
-                setCell(row, 3, v.nationality(), null);
-                setCell(row, 4, v.dateIn() + " to " + v.dateOut(), null);
-                setCell(row, 5, v.email(), null);
-                setCell(row, 6, v.phoneNumber(), null);
-                setCell(row, 7, insurerNames.get(v.insurerId()), null);
-                setCell(row, 8, v.createdDate() != null
+                // Age at the travel start date (the age used for the premium tier); blank when unknown.
+                setCell(row, 2, v.age(), null);
+                setCell(row, 3, v.passportNumber(), null);
+                setCell(row, 4, v.nationality(), null);
+                setCell(row, 5, v.dateIn() + " to " + v.dateOut(), null);
+                setCell(row, 6, v.email(), null);
+                setCell(row, 7, v.phoneNumber(), null);
+                setCell(row, 8, insurerNames.get(v.insurerId()), null);
+                setCell(row, 9, v.createdDate() != null
                         ? v.createdDate().atOffset(ZoneOffset.UTC).format(
                         DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm")) : "", null);
             }
