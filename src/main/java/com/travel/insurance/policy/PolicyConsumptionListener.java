@@ -39,6 +39,9 @@ public class PolicyConsumptionListener {
     @EventListener
     @Transactional
     public void onVisitorCreated(VisitorCreatedEvent event) {
+        if (event.bulk()) {
+            return; // the bulk job consumes the tokens in batches via InsurerService
+        }
         Policy policy = policyRepository.findById(event.policyId())
                 .orElseThrow(() -> new IllegalStateException(
                         "Policy not found: " + event.policyId()));

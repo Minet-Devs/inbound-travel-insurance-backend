@@ -14,6 +14,15 @@ public interface MinetVisitorSyncService {
      * {@code ResourceNotFoundException} for an unknown passport, {@code IllegalStateException} when the
      * visitor has no certificate serial number yet, and {@link MinetClientException} when Minet fails.
      */
+    /**
+     * Sends each visitor to Minet using a single access token for the whole batch and marks the ones Minet
+     * accepted {@code sent_to_minet}. A visitor without a certificate serial number, or one Minet rejects, is
+     * logged and skipped without stopping the rest (it can still be synced individually later).
+     *
+     * @return how many visitors Minet accepted
+     */
+    int syncVisitors(java.util.Collection<java.util.UUID> visitorIds);
+
     MinetSyncResponse syncByPassportNumber(String passportNumber);
 
     /**

@@ -57,12 +57,17 @@ public class VisitorServiceImpl implements VisitorService {
 
     @Override
     public VisitorResponse create(VisitorRequest request) {
-        return createVisitor(request, VisitorStatus.ACTIVE, VisitorSource.ADMIN, null);
+        return createVisitor(request, VisitorStatus.ACTIVE, VisitorSource.ADMIN, null, false);
+    }
+
+    @Override
+    public VisitorResponse createForBulk(VisitorRequest request) {
+        return createVisitor(request, VisitorStatus.ACTIVE, VisitorSource.ADMIN, null, true);
     }
 
     @Override
     public VisitorResponse createPendingForPublicPurchase(VisitorRequest request, PublicPurchaseDetails details) {
-        return createVisitor(request, VisitorStatus.PENDING, VisitorSource.PUBLIC_PURCHASE, details);
+        return createVisitor(request, VisitorStatus.PENDING, VisitorSource.PUBLIC_PURCHASE, details, false);
     }
 
     @Override
@@ -82,7 +87,7 @@ public class VisitorServiceImpl implements VisitorService {
     }
 
     private VisitorResponse createVisitor(VisitorRequest request, VisitorStatus status, VisitorSource source,
-                                          PublicPurchaseDetails details) {
+                                          PublicPurchaseDetails details, boolean bulk) {
         Policy policy = policyService.getEntityById(request.policyId());
         validateCoverPeriod(request);
         Insurer insurer = requireInsurerWithQuota(policy);
@@ -107,7 +112,7 @@ public class VisitorServiceImpl implements VisitorService {
             visitor.setCertificateSerialNumber(certificateSerialNumberGenerator.next(insurer.getName()));
         }
         visitor = visitorRepository.save(visitor);
-        eventPublisher.publishEvent(new VisitorCreatedEvent(visitor.getId(), visitor.getPolicyId()));
+        eventPublisher.publishEvent(new VisitorCreatedEvent(visitor.getId(), visitor.getPolicyId(), bulk));
         return visitorMapper.toResponse(visitor);
     }
 

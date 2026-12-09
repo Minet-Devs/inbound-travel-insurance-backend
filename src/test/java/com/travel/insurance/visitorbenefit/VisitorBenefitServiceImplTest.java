@@ -69,6 +69,34 @@ class VisitorBenefitServiceImplTest {
     }
 
     @Test
+    void provisionCatalogBenefitsInsertsEveryCatalogBenefitPerVisitorInOneBatchAndPublishesEvents() {
+        UUID otherVisitorId = UUID.randomUUID();
+        Visitor other = new Visitor();
+        visitor.setVisitorStatus(com.travel.insurance.visitor.VisitorStatus.ACTIVE);
+        other.setVisitorStatus(com.travel.insurance.visitor.VisitorStatus.PENDING);
+        when(visitorService.getEntityById(visitorId)).thenReturn(visitor);
+        when(visitorService.getEntityById(otherVisitorId)).thenReturn(other);
+        when(benefitService.listAll()).thenReturn(List.of(
+                new com.travel.insurance.benefit.dto.BenefitResponse(benefitId, "Medical", new BigDecimal("500.00"),
+                        java.time.Instant.now(), java.time.Instant.now()),
+                new com.travel.insurance.benefit.dto.BenefitResponse(UUID.randomUUID(), "Repatriation",
+                        new BigDecimal("100.00"), java.time.Instant.now(), java.time.Instant.now())));
+
+        visitorBenefitService.provisionCatalogBenefits(List.of(visitorId, otherVisitorId));
+
+        org.mockito.ArgumentCaptor<List<VisitorBenefit>> saved = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(visitorBenefitRepository).saveAll(saved.capture());
+        assertThat(saved.getValue()).hasSize(4);
+        assertThat(saved.getValue()).filteredOn(vb -> vb.getVisitorId().equals(visitorId))
+                .extracting(VisitorBenefit::getStatus).containsOnly(com.travel.insurance.visitor.VisitorStatus.ACTIVE);
+        assertThat(saved.getValue()).filteredOn(vb -> vb.getVisitorId().equals(otherVisitorId))
+                .extracting(VisitorBenefit::getStatus).containsOnly(com.travel.insurance.visitor.VisitorStatus.PENDING);
+        verify(benefitService, org.mockito.Mockito.times(1)).listAll();
+        verify(eventPublisher).publishEvent(new VisitorBenefitAssignedEvent(visitorId));
+        verify(eventPublisher).publishEvent(new VisitorBenefitAssignedEvent(otherVisitorId));
+    }
+
+    @Test
     void createSnapshotsLimitFromBenefitWhenNotProvided() {
         when(visitorService.getEntityById(visitorId)).thenReturn(visitor);
         when(benefitService.getEntityById(benefitId)).thenReturn(benefit);

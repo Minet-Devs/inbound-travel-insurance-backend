@@ -2065,10 +2065,20 @@ Full design and trade-offs: `visitors-bulk-upload-api-design.md`.
 - **Statuses:** `QUEUED → RUNNING → COMPLETED | FAILED`. `COMPLETED` = every row attempted (see `failedRows`);
   `FAILED` = the job itself did not finish (crash or restart; `failureReason`).
 - **Processing:** `VisitorBulkJobRunner` runs on the single-thread `bulkUploadExecutor` (queue 5; a full queue
-  gives 409), validates each row with Bean Validation, and calls `VisitorService.create` per row — one
-  transaction each, so every rule and `VisitorCreatedEvent` side effect matches a single create. Partial
-  success: bad rows are recorded, good rows stay. Counters/errors are flushed every 100 rows. The submitter's
-  `Authentication` is restored on the worker so audit columns match.
+  gives 409), validates each row with Bean Validation, and calls `VisitorService.createForBulk` per row — one
+  transaction each, so every validation rule matches a single create. Partial success: bad rows are recorded,
+  good rows stay. Counters/errors are flushed every 100 rows. The submitter's `Authentication` is restored on
+  the worker so audit columns match.
+- **Deferred side effects:** `createForBulk` publishes `VisitorCreatedEvent` with `bulk = true`, which
+  `VisitorCreatedListener` (benefits), `PolicyConsumptionListener` (insurer token), `MinetVisitorSyncListener`
+  and the activation-email `onVisitorCreated` all ignore. The runner does that work in batches instead: after
+  every 100 rows `VisitorBenefitService.provisionCatalogBenefits` (catalog loaded once, one `saveAll`,
+  `VisitorBenefitAssignedEvent` per visitor, which triggers the activation email) and
+  `InsurerService.consumePolicyTokens` (one clamped decrement per insurer, organization token synced once);
+  after the job is `COMPLETED`, `MinetVisitorSyncService.syncVisitors` sends the created visitors to Minet
+  (one access token per 100). Failures there are logged, never fail the job; a benefit/token failure sets
+  `failureReason` on the `COMPLETED` job. Quota is checked per row against a token at most one chunk stale, so a
+  nearly exhausted insurer can overshoot by up to 99 visitors (the token is clamped at 0).
 - **Limits:** `app.visitor-bulk.max-rows` (default 100000) → 400 above it. Row payloads live in memory, so jobs
   `QUEUED`/`RUNNING` at startup are marked `FAILED` (single-instance assumption); resubmitting is safe because
   existing passports are reported as duplicates.

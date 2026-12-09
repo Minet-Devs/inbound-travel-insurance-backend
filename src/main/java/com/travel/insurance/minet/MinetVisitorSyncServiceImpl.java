@@ -5,18 +5,44 @@ import com.travel.insurance.visitor.VisitorService;
 import com.travel.insurance.visitor.VisitorStatus;
 import com.travel.insurance.visitor.dto.VisitorResponse;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class MinetVisitorSyncServiceImpl implements MinetVisitorSyncService {
 
     private final VisitorService visitorService;
     private final MinetClient minetClient;
+
+    @Override
+    public int syncVisitors(java.util.Collection<java.util.UUID> visitorIds) {
+        if (visitorIds.isEmpty()) {
+            return 0;
+        }
+        String token = minetClient.fetchToken();
+        int sent = 0;
+        for (java.util.UUID id : visitorIds) {
+            try {
+                Visitor visitor = visitorService.getEntityById(id);
+                if (visitor.getCertificateSerialNumber() == null) {
+                    log.warn("Visitor {} has no certificate serial number yet; not sending to Minet", id);
+                    continue;
+                }
+                minetClient.sendVisitor(MinetVisitorSyncListener.toRequest(visitor), token);
+                visitorService.markSentToMinet(id);
+                sent++;
+            } catch (Exception ex) {
+                log.error("Failed to send visitor {} to Minet: {}", id, ex.getMessage());
+            }
+        }
+        return sent;
+    }
 
     @Override
     public MinetSyncResponse syncByPassportNumber(String passportNumber) {
