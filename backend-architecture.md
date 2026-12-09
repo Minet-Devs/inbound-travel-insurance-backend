@@ -2124,6 +2124,7 @@ Every claim created by converting a pre-authorization is pushed to Minet's inbou
 | `invoices[].service` / `invoices[].department` | the literals `Grouped Service` / `Grouped Department`, on every invoice entry |
 | `claimAmountUsd` / `exchangeRate` | `claimedAmountBase` / `exchangeRate` |
 | `inboundClaimReference` | the claim id |
+| `inboundPreauthReference` | the pre-authorization the claim was converted from (`claims.preauthorization_id`), else null; Minet links the claim to its copy of that pre-authorization |
 
 - **No Minet provider id:** if the claim has no service provider, or the provider has no
   `minetServiceProviderId`, nothing is sent (listener logs a warning; the resend endpoint returns `409`).
@@ -2213,6 +2214,53 @@ Package `minet`: `MinetInboundRecordController` → `MinetInboundRecordService`,
   - `claims`: `minet_claim_id`, `minet_claim_number`, `minet_claim_type`.
   - `preauthorizations`: `minet_preauth_id`, `minet_preauth_number`, `minet_preauth_type`,
     `minet_last_event_id`, `status_changed_at`, `status_comments`.
+
+### Pre-authorizations raised here (Inbound → Minet)
+
+Every pre-authorization raised here (`source = INBOUND`) is copied into Minet, so Minet sees the same pre-auth as a
+Proxy pre-authorization that skips Minet's approval workflow. The copy follows our status, and Minet staff can only
+view it unless Minet turns on "Minet can act on Inbound pre-authorizations" in its pre-authorization settings. When
+that is on, Minet's decisions come back through the preauth-status webhook above like any other Minet status change.
+
+- **Outbox** (`MinetPreauthOutbox`, table `minet_preauth_sync`, `V202612091000__minet_preauth_sync.sql`): one row
+  per pre-authorization (`preauth_id`). `markChanged` runs in the same transaction as the change and raises
+  `change_version` (the first change inserts the row with version 1). Called after the save in
+  `PreauthorizationServiceImpl.create`, `update`, `createOfflineApproval`, `submitEnhancement`, `requestDischarge`,
+  `decide` and `reassignServiceProvider`. Not called by `importFromMinet` or `applyMinetStatusUpdate`, and a `MINET`
+  pre-authorization is skipped, so Minet's own changes are never sent back.
+- **Sender** (`MinetPreauthSyncJob` every `app.minet.preauth-sync.delay-ms`, default 15 s, batches of
+  `app.minet.preauth-sync.batch-size`, default 50; `MinetPreauthSyncService`): rows with
+  `change_version > sent_version` and `next_attempt_at <= now`. Each send carries the pre-authorization's full
+  current state, so only the latest state matters and several changes may go as one.
+  - Success → `sent_version = <the version sent>` (only if higher), `attempts = 0`. A change recorded while sending
+    keeps the row due.
+  - Failure (Minet unreachable or any non-2xx) → `attempts + 1`, `next_attempt_at = now + 2^(attempts-1)` minutes,
+    at most 60; `last_error` keeps the message. A new change makes the row due again at once.
+  - A deleted pre-authorization, or a `MINET` one, is settled (`sent_version = change_version`) without sending.
+  - Off when `app.minet.preauths-url` (env `MINET_PREAUTHS_URL`) is blank.
+- **Request:** `POST app.minet.preauths-url` (default
+  `https://api.healthcare.minet.co.ke/api/v1/inbound-claims/inbound-preauths`, Minet's integrations service), same
+  OAuth bearer token as the visitor sync. Minet answers `202` once it has recorded the change and applies it
+  shortly after. A record it cannot match yet (member, benefit, provider, insurer) is retried on Minet's side for
+  3 days and shown to Minet staff. JSON (`MinetPreauthExport`):
+
+| Field | Source |
+|---|---|
+| `eventId` | `<preauth id>:<change_version>`; Minet ignores a repeated one |
+| `inboundPreauthId` | the pre-authorization id (Minet keeps it as `inboundPreauthReference`) |
+| `status` / `visitType` | `PreauthorizationStatus` / `VisitType` names |
+| `requestedAmount` / `approvedAmount` / `exchangeRate` / `approvedAmountInDollars` | as stored (KES) |
+| `treatmentDate` / `dischargeDate` | `yyyy-MM-dd` |
+| `serviceDescription` / `decisionReason` | as stored |
+| `decidedBy` / `requestedBy` | user's first and last name (else email) of `decidedBy` / `createdBy` |
+| `decidedAt` / `requestedAt` / `changedAt` | ISO instants of `decidedAt` / `createdDate` / `updatedDate`; Minet ignores a `changedAt` older than the last one it applied |
+| `member.passportNumber` / `member.fullName` | visitor passport (decrypted; Minet's member number) / full name |
+| `provider.minetServiceProviderId` / `provider.name` | service provider |
+| `benefitName` / `insurerName` | benefit name / insurer name |
+| `diagnosisCode` / `diagnosisDescription` | ICD-11 code / title |
+| `schemePublicId` | `app.minet.inbound-scheme-id` |
+
+  A detail that cannot be looked up (deleted user, benefit, …) is sent as null rather than holding back the copy.
 
 ## Cellulant (Tingg) Hosted Checkout
 
