@@ -735,12 +735,12 @@ class VisitorActivatedNotificationListenerTest {
     }
 
     @Test
-    void afterCommitListenersRunOnTheNotificationExecutor() {
+    void afterCommitListenersRunOnTheActivationEmailExecutor() {
         assertThat(Arrays.stream(VisitorActivatedNotificationListener.class.getDeclaredMethods())
                 .filter(m -> m.isAnnotationPresent(TransactionalEventListener.class)))
                 .isNotEmpty()
                 .allSatisfy(m -> assertThat(m.getAnnotation(Async.class))
                         .isNotNull()
-                        .extracting(Async::value).isEqualTo(AsyncConfig.NOTIFICATION_EXECUTOR));
+                        .extracting(Async::value).isEqualTo(AsyncConfig.ACTIVATION_EMAIL_EXECUTOR));
     }
 }

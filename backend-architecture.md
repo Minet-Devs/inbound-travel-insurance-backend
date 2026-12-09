@@ -60,7 +60,7 @@ com.travel.insurance/
 ├── 📁 config/                              # Global configuration
 │   ├── SecurityConfig.java                 # Filter chain, route rules, PasswordEncoder
 │   ├── JpaAuditingConfig.java              # @EnableJpaAuditing + AuditorAware
-│   ├── AsyncConfig.java                    # @EnableAsync + bounded "notificationExecutor" for post-commit emails
+│   ├── AsyncConfig.java                    # @EnableAsync + bounded notification/activation-email/bulk executors
 │   ├── HttpClientConfig.java               # RestClientCustomizer: connect/read timeouts on all RestClients
 │   ├── OpenApiConfig.java                  # Swagger/OpenAPI metadata
 │   ├── RabbitConfig.java                   # Exchanges, queues, bindings
@@ -1816,9 +1816,15 @@ accepts and returns `documentIds`) and are deprecated in favour of this feature.
 ## Notifications (Policy Document Email)
 
 > **Email sending is off the request thread.** The `@TransactionalEventListener(AFTER_COMMIT)`
-> listeners that send email (`VisitorActivatedNotificationListener`, `otp.OtpNotificationListener`,
-> `mobileauth.VisitorOtpNotificationListener`) are also `@Async` on `AsyncConfig.NOTIFICATION_EXECUTOR`
-> (2–4 threads, queue 500, `CallerRunsPolicy` so nothing is dropped). An AFTER_COMMIT callback runs
+> listeners that send email are `@Async`. The OTP listeners (`otp.OtpNotificationListener`,
+> `mobileauth.VisitorOtpNotificationListener`) use `AsyncConfig.NOTIFICATION_EXECUTOR` (2–4 threads,
+> queue 500, `CallerRunsPolicy` so an OTP is never dropped; they are light). The heavy activation email
+> (`VisitorActivatedNotificationListener`: PDF rendering + serialized SMTP, seconds each) uses its own
+> `AsyncConfig.ACTIVATION_EMAIL_EXECUTOR` (2 threads, queue 500) which **drops on overflow with a
+> warning** instead of running on the caller: under `CallerRunsPolicy` a full queue made the HTTP thread
+> render and send the email itself while still holding its Hikari connection, which exhausted the pool
+> in production. A dropped email leaves `activationEmailSentAt = null`, so `ActivationEmailResendJob`
+> delivers it later. An AFTER_COMMIT callback runs
 > before the request's JDBC connection is released, so a synchronous SMTP call used to pin one Hikari
 > connection per request and exhaust the pool ("Connection is not available") when SMTP was slow.
 > SMTP also has 10s connect/read/write timeouts (`spring.mail.properties.mail.smtp.*` and
