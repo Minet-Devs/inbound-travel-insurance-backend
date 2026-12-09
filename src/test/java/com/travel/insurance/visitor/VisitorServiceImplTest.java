@@ -818,6 +818,36 @@ class VisitorServiceImplTest {
     }
 
     @Test
+    void bulkCreatedVisitorsAreStampedAsEmailedSoNoActivationEmailIsSent() {
+        when(policyService.getEntityById(policyId)).thenReturn(samplePolicy());
+        when(visitorRepository.findExistingPassportNumberHashes(any())).thenReturn(List.of());
+        when(certificateSerialNumberGenerator.nextBatch(any())).thenReturn(List.of("MINET-2026-000001"));
+        ArgumentCaptor<List<Visitor>> saved = ArgumentCaptor.forClass(List.class);
+        when(visitorRepository.saveAll(saved.capture())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        visitorService.createBatchForBulk(List.of(requestFor(policyId, "P1")));
+
+        assertThat(saved.getValue()).allSatisfy(v -> assertThat(v.getActivationEmailSentAt()).isNotNull());
+    }
+
+    @Test
+    void singleBulkCreateIsStampedAsEmailedButNormalCreateIsNot() {
+        when(policyService.getEntityById(policyId)).thenReturn(samplePolicy());
+        when(visitorRepository.existsByPassportNumberHash(any())).thenReturn(false);
+        ArgumentCaptor<Visitor> captor = ArgumentCaptor.forClass(Visitor.class);
+        when(visitorRepository.save(captor.capture())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        visitorService.create(request);
+        visitorService.createForBulk(request);
+
+        assertThat(captor.getAllValues()).extracting(Visitor::getActivationEmailSentAt)
+                .satisfies(ts -> {
+                    assertThat(ts.get(0)).isNull();
+                    assertThat(ts.get(1)).isNotNull();
+                });
+    }
+
+    @Test
     void createBatchForBulkReportsBadRowsInTheirSlotWithoutAffectingTheOthers() {
         UUID unknownPolicy = UUID.randomUUID();
         when(policyService.getEntityById(policyId)).thenReturn(samplePolicy());
