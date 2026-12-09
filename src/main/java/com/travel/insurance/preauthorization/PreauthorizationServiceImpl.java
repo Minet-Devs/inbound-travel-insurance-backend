@@ -298,8 +298,12 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         Preauthorization preauthorization = getEntityById(id);
         assertVisibleToCurrentUser(preauthorization);
         if (!preauthorization.getStatus().acceptsEnhancement(preauthorization.getVisitType())) {
-            throw new IllegalStateException("Only an INCOMPLETE pre-authorization or an admitted inpatient can be "
-                    + "enhanced; it is " + preauthorization.getStatus());
+            throw new IllegalStateException("Only an INCOMPLETE, APPROVED or PARTIALLY_APPROVED pre-authorization "
+                    + "can be enhanced; it is " + preauthorization.getStatus());
+        }
+        if (Boolean.TRUE.equals(preauthorization.getConvertedToClaim())) {
+            throw new IllegalStateException("Pre-authorization has already been converted to a claim; "
+                    + "services can no longer be added");
         }
         openRound(preauthorization, request.medicalServiceId(), request.preauthorizationItems(), false, null);
         preauthorization.setStatus(PreauthorizationStatus.PENDING);
