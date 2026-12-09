@@ -207,6 +207,68 @@ class MinetClientTest {
         org.junit.jupiter.api.Assertions.assertEquals(400, e.getStatusCode());
     }
 
+    @Test
+    void claimRefusalCarriesMinetsReason() {
+        server.expect(requestTo(TOKEN_URL))
+                .andRespond(withSuccess("{\"access_token\":\"tok123\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(CLAIMS_URL + "?schemePublicId=" + SCHEME_ID))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withStatus(org.springframework.http.HttpStatus.BAD_REQUEST)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"userMessage\":\"invoice number 'INV1' is already used in another claim\","
+                                + "\"developerMessage\":\"x\"}"));
+
+        MinetClientException e = org.junit.jupiter.api.Assertions.assertThrows(MinetClientException.class,
+                () -> client.sendClaim(claimRequest));
+        org.junit.jupiter.api.Assertions.assertEquals("Minet claim sync failed with status 400 BAD_REQUEST: "
+                + "invoice number 'INV1' is already used in another claim", e.getMessage());
+        org.junit.jupiter.api.Assertions.assertEquals(400, e.getStatusCode());
+    }
+
+    @Test
+    void tokenFailureCarriesOAuthErrorDescription() {
+        server.expect(requestTo(TOKEN_URL))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withStatus(org.springframework.http.HttpStatus.BAD_REQUEST)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":\"invalid_grant\",\"error_description\":\"Bad credentials\"}"));
+
+        MinetClientException e = org.junit.jupiter.api.Assertions.assertThrows(MinetClientException.class,
+                () -> client.sendPreauth(preauthExport()));
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "Minet access-token request failed with status 400 BAD_REQUEST: Bad credentials", e.getMessage());
+    }
+
+    @Test
+    void plainTextErrorIsKeptAndLongOnesAreCut() {
+        server.expect(requestTo(TOKEN_URL))
+                .andRespond(withSuccess("{\"access_token\":\"tok123\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(PREAUTHS_URL))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withStatus(org.springframework.http.HttpStatus.BAD_GATEWAY)
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .body("upstream\n  down " + "x".repeat(600)));
+
+        MinetClientException e = org.junit.jupiter.api.Assertions.assertThrows(MinetClientException.class,
+                () -> client.sendPreauth(preauthExport()));
+        org.junit.jupiter.api.Assertions.assertTrue(e.getMessage()
+                .startsWith("Minet pre-authorization sync failed with status 502 BAD_GATEWAY: upstream down x"));
+        org.junit.jupiter.api.Assertions.assertTrue(e.getMessage().endsWith("..."));
+        org.junit.jupiter.api.Assertions.assertEquals(502, e.getStatusCode());
+    }
+
+    @Test
+    void emptyErrorBodyKeepsTheStatusOnly() {
+        server.expect(requestTo(TOKEN_URL))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withStatus(org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR));
+
+        MinetClientException e = org.junit.jupiter.api.Assertions.assertThrows(MinetClientException.class,
+                () -> client.sendPreauth(preauthExport()));
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "Minet access-token request failed with status 500 INTERNAL_SERVER_ERROR", e.getMessage());
+    }
+
     private static MinetPreauthExport preauthExport() {
         return new MinetPreauthExport("pa-1:3", "pa-1", "APPROVED", "OUTPATIENT",
                 new java.math.BigDecimal("5000"), new java.math.BigDecimal("5000"), null, null,

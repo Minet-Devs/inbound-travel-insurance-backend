@@ -2128,6 +2128,12 @@ Every newly created visitor is pushed to the Minet system.
 
 Every claim created by converting a pre-authorization is pushed to Minet's inbound-claim API.
 
+**Minet errors** (all `MinetClient` calls: token, visitor, claim, pre-auth): a non-2xx answer becomes a
+`MinetClientException` whose message carries Minet's reason when it gave one, e.g.
+`Minet claim sync failed with status 400 BAD_REQUEST: invoice number 'X' is already used in another claim`. The
+reason is the body's `userMessage`, else `error_description` (OAuth), `message` or `error`, else the plain body;
+whitespace collapsed, cut at 500 characters. `getStatusCode()` holds the HTTP status.
+
 - **Trigger:** `ClaimServiceImpl.createFromPreauthorization` publishes
   `PreauthorizationConvertedToClaimEvent`; `MinetClaimSyncListener` handles it with
   `@TransactionalEventListener(AFTER_COMMIT)`. Claims created any other way are not sent

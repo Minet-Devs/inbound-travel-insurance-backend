@@ -1,21 +1,30 @@
 package com.travel.insurance.minet;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.travel.insurance.config.MinetProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 
 @Component
 @RequiredArgsConstructor
 public class MinetClient {
+
+    /** Longest piece of Minet's error answer kept in the exception message. */
+    static final int MAX_DETAIL_LENGTH = 500;
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final MinetProperties properties;
     private final RestClient.Builder restClientBuilder;
@@ -28,7 +37,7 @@ public class MinetClient {
                 .body(request)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, (req, res) -> {
-                    throw new MinetClientException("Minet visitor sync failed with status " + res.getStatusCode());
+                    throw failure("Minet visitor sync", res);
                 })
                 .toBodilessEntity();
     }
@@ -44,7 +53,7 @@ public class MinetClient {
                 .body(request)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, (req, res) -> {
-                    throw new MinetClientException("Minet claim sync failed with status " + res.getStatusCode());
+                    throw failure("Minet claim sync", res);
                 })
                 .body(MinetClaimResponse.class);
         if (response == null || !Boolean.TRUE.equals(response.success())) {
@@ -65,8 +74,7 @@ public class MinetClient {
                 .body(export)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, (req, res) -> {
-                    throw new MinetClientException("Minet pre-authorization sync failed with status "
-                            + res.getStatusCode(), res.getStatusCode().value());
+                    throw failure("Minet pre-authorization sync", res);
                 })
                 .toBodilessEntity();
     }
@@ -85,12 +93,51 @@ public class MinetClient {
                 .body(form)
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, (req, res) -> {
-                    throw new MinetClientException("Minet access-token request failed with status " + res.getStatusCode());
+                    throw failure("Minet access-token request", res);
                 })
                 .body(MinetTokenResponse.class);
         if (response == null || response.accessToken() == null) {
             throw new MinetClientException("Minet access-token response did not contain an access_token");
         }
         return response.accessToken();
+    }
+
+    /**
+     * Error for a non-2xx answer, carrying Minet's own reason when it gave one, e.g.
+     * {@code Minet claim sync failed with status 400 BAD_REQUEST: invoice number 'X' is already used in another claim}.
+     */
+    static MinetClientException failure(String what, ClientHttpResponse res) throws IOException {
+        String message = what + " failed with status " + res.getStatusCode();
+        String detail = detail(res);
+        return new MinetClientException(detail != null ? message + ": " + detail : message,
+                res.getStatusCode().value());
+    }
+
+    /** Minet's reason: {@code userMessage}, {@code error_description} or {@code message} of a JSON body, else the body. */
+    static String detail(ClientHttpResponse res) {
+        String body;
+        try {
+            body = new String(res.getBody().readAllBytes(), StandardCharsets.UTF_8).strip();
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+        if (body.isEmpty()) {
+            return null;
+        }
+        String detail = body;
+        try {
+            JsonNode node = JSON.readTree(body);
+            for (String field : new String[]{"userMessage", "error_description", "message", "error"}) {
+                JsonNode value = node.get(field);
+                if (value != null && value.isTextual() && !value.asText().isBlank()) {
+                    detail = value.asText().strip();
+                    break;
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            // not JSON: keep the raw body
+        }
+        detail = detail.replaceAll("\\s+", " ");
+        return detail.length() > MAX_DETAIL_LENGTH ? detail.substring(0, MAX_DETAIL_LENGTH) + "..." : detail;
     }
 }
