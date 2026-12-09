@@ -4,10 +4,8 @@ import com.travel.insurance.visitor.BulkCreateResult;
 import com.travel.insurance.visitor.Gender;
 import com.travel.insurance.visitor.MaritalStatus;
 import com.travel.insurance.insurer.InsurerService;
-import com.travel.insurance.minet.MinetVisitorSyncService;
 import com.travel.insurance.visitor.VisitorService;
 import com.travel.insurance.visitor.dto.VisitorResponse;
-import com.travel.insurance.visitorbenefit.VisitorBenefitService;
 import com.travel.insurance.visitor.dto.VisitorRequest;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -39,11 +37,7 @@ class VisitorBulkJobRunnerTest {
     @Mock
     private VisitorService visitorService;
     @Mock
-    private VisitorBenefitService visitorBenefitService;
-    @Mock
     private InsurerService insurerService;
-    @Mock
-    private MinetVisitorSyncService minetVisitorSyncService;
     @Mock
     private VisitorBulkJobRepository jobRepository;
     @Mock
@@ -56,8 +50,8 @@ class VisitorBulkJobRunnerTest {
 
     @BeforeEach
     void setUp() {
-        runner = new VisitorBulkJobRunner(visitorService, visitorBenefitService, insurerService,
-                minetVisitorSyncService, jobRepository, errorRepository, validator);
+        runner = new VisitorBulkJobRunner(visitorService, insurerService, jobRepository,
+                errorRepository, validator);
         job = new VisitorBulkJob();
         job.setStatus(BulkJobStatus.QUEUED);
         org.mockito.Mockito.lenient().when(jobRepository.findById(jobId)).thenReturn(Optional.of(job));
@@ -183,7 +177,9 @@ class VisitorBulkJobRunnerTest {
     }
 
     @Test
-    void benefitsAndTokensAreStillDeferredPerHundredRowsNotPerProgressFlush() {
+    void tokensAreStillDeferredPerHundredRowsNotPerProgressFlush() {
+        UUID insurer = UUID.randomUUID();
+        batchAnswers(r -> BulkCreateResult.created(created(insurer)));
         List<VisitorRequest> rows = new ArrayList<>();
         for (int i = 0; i < 250; i++) {
             rows.add(row("P" + i));
@@ -191,7 +187,8 @@ class VisitorBulkJobRunnerTest {
 
         runner.process(jobId, rows);
 
-        verify(visitorBenefitService, org.mockito.Mockito.times(3)).provisionCatalogBenefits(any());
+        verify(insurerService, org.mockito.Mockito.times(2)).consumePolicyTokens(insurer, 100);
+        verify(insurerService).consumePolicyTokens(insurer, 50);
     }
 
     @Test
@@ -218,9 +215,8 @@ class VisitorBulkJobRunnerTest {
         assertThat(job.getFinishedAt()).isNotNull();
         assertThat(job.getFailureReason()).contains("5 consecutive").contains("row 8 of 50")
                 .contains("42 rows were not attempted");
-        // the three visitors that were created before the abort are still finished off
-        verify(visitorBenefitService).provisionCatalogBenefits(org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 3));
-        verify(minetVisitorSyncService).syncVisitors(org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 3));
+        // the three visitors that were created before the abort still have their policy tokens consumed
+        verify(insurerService, org.mockito.Mockito.times(3)).consumePolicyTokens(any(), eq(1));
         ArgumentCaptor<List<VisitorBulkJobError>> errors = ArgumentCaptor.forClass(List.class);
         verify(errorRepository).saveAll(errors.capture());
         assertThat(errors.getValue()).hasSize(5);
@@ -295,7 +291,7 @@ class VisitorBulkJobRunnerTest {
     }
 
     @Test
-    void defersBenefitsAndTokensPerChunkAndSyncsToMinetAfterTheJobCompletes() {
+    void defersTokensPerChunkAndNeverProvisionsBenefitsOrSyncsToMinet() {
         UUID insurerA = UUID.randomUUID();
         UUID insurerB = UUID.randomUUID();
         batchAnswers(r -> BulkCreateResult.created(created("B".equals(r.passportNumber()) ? insurerB : insurerA)));
@@ -308,47 +304,30 @@ class VisitorBulkJobRunnerTest {
 
         runner.process(jobId, rows);
 
-        verify(visitorBenefitService).provisionCatalogBenefits(org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 100));
-        verify(visitorBenefitService).provisionCatalogBenefits(org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 1));
         verify(insurerService).consumePolicyTokens(insurerA, 99);
         verify(insurerService).consumePolicyTokens(insurerB, 1);
         verify(insurerService).consumePolicyTokens(insurerA, 1);
-        ArgumentCaptor<java.util.Collection<UUID>> minet = ArgumentCaptor.forClass(java.util.Collection.class);
-        verify(minetVisitorSyncService, org.mockito.Mockito.times(2)).syncVisitors(minet.capture());
-        assertThat(minet.getAllValues()).extracting(java.util.Collection::size).containsExactly(100, 1);
         assertThat(job.getStatus()).isEqualTo(BulkJobStatus.COMPLETED);
     }
 
     @Test
-    void doesNotProvisionAnythingForRowsThatFail() {
+    void doesNotConsumeTokensForRowsThatFail() {
         batchAnswers(r -> BulkCreateResult.failed(new IllegalStateException("nope")));
 
         runner.process(jobId, List.of(row("P1")));
 
-        verify(visitorBenefitService, never()).provisionCatalogBenefits(any());
         verify(insurerService, never()).consumePolicyTokens(any(), anyInt());
-        verify(minetVisitorSyncService, never()).syncVisitors(any());
     }
 
     @Test
     void aFailedDeferredStepDoesNotStopTheJobButIsReported() {
-        doThrow(new IllegalStateException("db down")).when(visitorBenefitService).provisionCatalogBenefits(any());
+        doThrow(new IllegalStateException("db down")).when(insurerService).consumePolicyTokens(any(), anyInt());
 
         runner.process(jobId, List.of(row("P1")));
 
         assertThat(job.getStatus()).isEqualTo(BulkJobStatus.COMPLETED);
-        assertThat(job.getFailureReason()).contains("provisioning benefits");
+        assertThat(job.getFailureReason()).contains("consuming policy tokens");
         verify(insurerService).consumePolicyTokens(any(), eq(1));
-    }
-
-    @Test
-    void aMinetFailureDoesNotFailTheJob() {
-        doThrow(new IllegalStateException("minet down")).when(minetVisitorSyncService).syncVisitors(any());
-
-        runner.process(jobId, List.of(row("P1")));
-
-        assertThat(job.getStatus()).isEqualTo(BulkJobStatus.COMPLETED);
-        assertThat(job.getFailureReason()).isNull();
     }
 
     @Test
