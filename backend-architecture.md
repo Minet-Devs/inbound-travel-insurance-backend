@@ -2142,12 +2142,12 @@ Full design and trade-offs: `visitors-bulk-upload-api-design.md`.
   stamp `Visitor.activationEmailSentAt` at insert, so the `onVisitorBenefitAssigned` listener and
   `ActivationEmailResendJob` (which only act on ACTIVE visitors with a null timestamp) skip them. A later
   `SUSPENDED` → `ACTIVE` transition or the manual by-passport resend still sends it.
-- **Skipped side effects:** `createForBulk`/`createBatchForBulk` publish `VisitorCreatedEvent` with `bulk = true`,
-  which `VisitorCreatedListener` (benefits), `MinetVisitorSyncListener` and the activation-email
-  `onVisitorCreated` ignore. The runner does **not** do that work afterwards either: bulk-created visitors get
+- **Skipped side effects:** `createForBulk`/`createBatchForBulk` publish **no** `VisitorCreatedEvent`, so
+  `VisitorCreatedListener` (benefits), `PolicyConsumptionListener`, `MinetVisitorSyncListener` and the
+  activation-email `onVisitorCreated` are never invoked for bulk rows. Bulk-created visitors get
   **no `VisitorBenefit` rows** and are **not sent to Minet** (`sentToMinet` stays false; a visitor can still be
-  sent manually via the by-passport Minet sync). The one deferred step is insurer-token consumption:
-  `PolicyConsumptionListener` ignores bulk events, so after every 100 rows the runner calls
+  sent manually via the by-passport Minet sync). The one deferred step is insurer-token consumption: since
+  the listener never runs, after every 100 rows the runner calls
   `InsurerService.consumePolicyTokens` (one clamped decrement per insurer, organization token synced once). A
   token failure is logged and sets `failureReason` on the `COMPLETED` job. Quota is checked per row against a
   token at most one chunk stale, so a nearly exhausted insurer can overshoot by up to 99 visitors (the token is

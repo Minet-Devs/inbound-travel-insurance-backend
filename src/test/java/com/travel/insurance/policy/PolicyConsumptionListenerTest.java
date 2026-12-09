@@ -74,13 +74,6 @@ class PolicyConsumptionListenerTest {
     }
 
     @Test
-    void onVisitorCreatedIgnoresBulkCreatedVisitors() {
-        listener.onVisitorCreated(new VisitorCreatedEvent(visitorId, policyId, true));
-
-        verifyNoInteractions(policyRepository, insurerRepository, organizationService);
-    }
-
-    @Test
     void onVisitorCreatedDoesNothingMoreWhenQuotaIsNull() {
         givenPolicyAndInsurer(insurerWithToken(null, UUID.randomUUID()));
         when(insurerRepository.consumeOnePolicyToken(insurerId)).thenReturn(0);

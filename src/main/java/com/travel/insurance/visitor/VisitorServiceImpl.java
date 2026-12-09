@@ -159,7 +159,6 @@ public class VisitorServiceImpl implements VisitorService {
         visitorRepository.flush();
         for (int k = 0; k < saved.size(); k++) {
             Visitor visitor = saved.get(k);
-            eventPublisher.publishEvent(new VisitorCreatedEvent(visitor.getId(), visitor.getPolicyId(), true));
             results[saveIndexes.get(k)] = BulkCreateResult.created(visitorMapper.toResponse(visitor));
         }
         return java.util.Arrays.asList(results);
@@ -203,7 +202,9 @@ public class VisitorServiceImpl implements VisitorService {
             visitor.setCertificateSerialNumber(certificateSerialNumberGenerator.next(insurer.getName()));
         }
         visitor = visitorRepository.save(visitor);
-        eventPublisher.publishEvent(new VisitorCreatedEvent(visitor.getId(), visitor.getPolicyId(), bulk));
+        if (!bulk) {
+            eventPublisher.publishEvent(new VisitorCreatedEvent(visitor.getId(), visitor.getPolicyId()));
+        }
         return visitorMapper.toResponse(visitor);
     }
 

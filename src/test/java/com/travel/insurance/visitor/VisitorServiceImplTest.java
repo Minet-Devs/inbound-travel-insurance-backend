@@ -170,7 +170,7 @@ class VisitorServiceImplTest {
     }
 
     @Test
-    void createPublishesANonBulkEventAndCreateForBulkPublishesABulkEvent() {
+    void createPublishesACreatedEventButCreateForBulkPublishesNone() {
         when(policyService.getEntityById(policyId)).thenReturn(samplePolicy());
         when(visitorRepository.existsByPassportNumberHash(any())).thenReturn(false);
         when(visitorRepository.save(any(Visitor.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -178,9 +178,7 @@ class VisitorServiceImplTest {
         visitorService.create(request);
         visitorService.createForBulk(request);
 
-        ArgumentCaptor<VisitorCreatedEvent> captor = ArgumentCaptor.forClass(VisitorCreatedEvent.class);
-        verify(eventPublisher, org.mockito.Mockito.times(2)).publishEvent(captor.capture());
-        assertThat(captor.getAllValues()).extracting(VisitorCreatedEvent::bulk).containsExactly(false, true);
+        verify(eventPublisher, org.mockito.Mockito.times(1)).publishEvent(any(VisitorCreatedEvent.class));
     }
 
     @Test
@@ -812,9 +810,7 @@ class VisitorServiceImplTest {
         verify(visitorRepository, never()).existsByPassportNumberHash(any());
         verify(visitorRepository, never()).save(any(Visitor.class));
         verify(visitorRepository).flush();
-        ArgumentCaptor<VisitorCreatedEvent> events = ArgumentCaptor.forClass(VisitorCreatedEvent.class);
-        verify(eventPublisher, org.mockito.Mockito.times(3)).publishEvent(events.capture());
-        assertThat(events.getAllValues()).extracting(VisitorCreatedEvent::bulk).containsOnly(true);
+        verify(eventPublisher, never()).publishEvent(any(VisitorCreatedEvent.class));
     }
 
     @Test
@@ -870,7 +866,7 @@ class VisitorServiceImplTest {
         assertThat(results.get(2).visitor().passportNumber()).isEqualTo("P3");
         assertThat(results.get(3).error()).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("P3");
-        verify(eventPublisher, org.mockito.Mockito.times(1)).publishEvent(any(VisitorCreatedEvent.class));
+        verify(eventPublisher, never()).publishEvent(any(VisitorCreatedEvent.class));
     }
 
     @Test

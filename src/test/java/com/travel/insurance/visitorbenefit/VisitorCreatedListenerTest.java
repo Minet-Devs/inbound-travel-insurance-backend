@@ -77,14 +77,6 @@ class VisitorCreatedListenerTest {
     }
 
     @Test
-    void ignoresBulkCreatedVisitors() {
-        listener.onVisitorCreated(new VisitorCreatedEvent(visitorId, policyId, true));
-
-        verify(benefitService, never()).listAll();
-        verify(visitorBenefitRepository, never()).save(any());
-    }
-
-    @Test
     void skipsBenefitsAlreadyAssignedToTheVisitor() {
         BenefitResponse medical = benefit("Medical Expenses", new BigDecimal("20000.00"));
         when(benefitService.listAll()).thenReturn(List.of(medical));
