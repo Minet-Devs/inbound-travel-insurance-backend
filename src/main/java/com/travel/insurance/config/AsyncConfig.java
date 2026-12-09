@@ -18,6 +18,23 @@ import java.util.concurrent.ThreadPoolExecutor;
 public class AsyncConfig {
 
     public static final String NOTIFICATION_EXECUTOR = "notificationExecutor";
+    public static final String BULK_UPLOAD_EXECUTOR = "bulkUploadExecutor";
+
+    /**
+     * Bulk visitor uploads: one at a time (they share the policy-token and certificate-serial counters and
+     * the DB pool), with a few waiting. A full queue throws TaskRejectedException, which the submit call
+     * turns into a 409 rather than running 50k rows on the request thread.
+     */
+    @Bean(BULK_UPLOAD_EXECUTOR)
+    public Executor bulkUploadExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setThreadNamePrefix("visitor-bulk-");
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(5);
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        return executor;
+    }
 
     @Bean(NOTIFICATION_EXECUTOR)
     public Executor notificationExecutor() {
