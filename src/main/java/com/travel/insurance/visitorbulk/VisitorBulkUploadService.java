@@ -16,5 +16,11 @@ public interface VisitorBulkUploadService {
 
     BulkJobResponse getJob(UUID jobId);
 
+    /**
+     * Jobs in the given status ({@code null} = any status). ADMIN sees every job; anyone else only the
+     * jobs they submitted.
+     */
+    Page<BulkJobResponse> listJobs(BulkJobStatus status, Pageable pageable);
+
     Page<BulkJobErrorResponse> getJobErrors(UUID jobId, Pageable pageable);
 }

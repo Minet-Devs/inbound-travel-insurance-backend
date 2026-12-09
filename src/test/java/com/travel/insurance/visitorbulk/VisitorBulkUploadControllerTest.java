@@ -54,6 +54,36 @@ class VisitorBulkUploadControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
+    void listJobsFiltersByStatus() throws Exception {
+        when(bulkUploadService.listJobs(any(), any()))
+                .thenReturn(new PageImpl<>(List.of(job(BulkJobStatus.RUNNING))));
+
+        mockMvc.perform(get("/api/v1/visitors/bulk/jobs").param("status", "RUNNING"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].status").value("RUNNING"));
+
+        org.mockito.Mockito.verify(bulkUploadService).listJobs(org.mockito.ArgumentMatchers.eq(BulkJobStatus.RUNNING), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void listJobsWithoutStatusPassesNull() throws Exception {
+        when(bulkUploadService.listJobs(any(), any())).thenReturn(new PageImpl<>(List.of()));
+
+        mockMvc.perform(get("/api/v1/visitors/bulk/jobs")).andExpect(status().isOk());
+
+        org.mockito.Mockito.verify(bulkUploadService).listJobs(org.mockito.ArgumentMatchers.isNull(), any());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void listJobsRejectsAnUnknownStatus() throws Exception {
+        mockMvc.perform(get("/api/v1/visitors/bulk/jobs").param("status", "NOPE"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     @WithMockUser(roles = "CONTACT_CENTER")
     void getJobReturnsProgress() throws Exception {
         when(bulkUploadService.getJob(jobId)).thenReturn(job(BulkJobStatus.RUNNING));
