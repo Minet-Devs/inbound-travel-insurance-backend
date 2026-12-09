@@ -2124,9 +2124,15 @@ Full design and trade-offs: `visitors-bulk-upload-api-design.md`.
 - **Processing:** `VisitorBulkJobRunner` runs on the single-thread `bulkUploadExecutor` (queue 5; a full queue
   gives 409), validates each row with Bean Validation, and calls `VisitorService.createForBulk` per row — one
   transaction each, so every validation rule matches a single create. Partial success: bad rows are recorded,
-  good rows stay. Counters/errors are flushed every 100 rows. The submitter's `Authentication` is restored on
-  the worker so audit columns match.
-- **Deferred side effects:** `createForBulk` publishes `VisitorCreatedEvent` with `bulk = true`, which
+  good rows stay. Counters and row errors are flushed every 10 rows or 2 s, whichever comes first, so a slow job
+  is never silent. **Abort:** if 5 rows in a row fail because the database is unreachable (pool exhausted /
+  connection lost: `SQLTransientException`, `CannotCreateTransactionException`,
+  `DataAccessResourceFailureException`, Hibernate `JDBCConnectionException` anywhere in the cause chain) the job
+  stops as `FAILED` with a `failureReason` naming the row it stopped at and how many rows were not attempted,
+  instead of spending a 30 s connection timeout per remaining row. Rows already created are still finished
+  (benefits, tokens, Minet); ordinary row errors (validation, duplicate passport) never abort. Resubmitting is
+  safe. The submitter's `Authentication` is restored on the worker so audit columns match.
+- **Deferred side effects (still per 100 rows, independent of the progress flush):** `createForBulk` publishes `VisitorCreatedEvent` with `bulk = true`, which
   `VisitorCreatedListener` (benefits), `PolicyConsumptionListener` (insurer token), `MinetVisitorSyncListener`
   and the activation-email `onVisitorCreated` all ignore. The runner does that work in batches instead: after
   every 100 rows `VisitorBenefitService.provisionCatalogBenefits` (catalog loaded once, one `saveAll`,

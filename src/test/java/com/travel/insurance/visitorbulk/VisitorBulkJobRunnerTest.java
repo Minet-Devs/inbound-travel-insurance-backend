@@ -121,7 +121,22 @@ class VisitorBulkJobRunnerTest {
     }
 
     @Test
-    void reportsProgressEveryHundredRows() {
+    void reportsProgressEveryTenRows() {
+        List<VisitorRequest> rows = new ArrayList<>();
+        for (int i = 0; i < 25; i++) {
+            rows.add(row("P" + i));
+        }
+
+        runner.process(jobId, rows);
+
+        verify(jobRepository).updateProgress(eq(jobId), eq(10), eq(10), eq(0), any());
+        verify(jobRepository).updateProgress(eq(jobId), eq(20), eq(20), eq(0), any());
+        verify(jobRepository).updateProgress(eq(jobId), eq(25), eq(25), eq(0), any());
+        verify(jobRepository, org.mockito.Mockito.times(3)).updateProgress(eq(jobId), anyInt(), anyInt(), anyInt(), any());
+    }
+
+    @Test
+    void benefitsAndTokensAreStillDeferredPerHundredRowsNotPerProgressFlush() {
         List<VisitorRequest> rows = new ArrayList<>();
         for (int i = 0; i < 250; i++) {
             rows.add(row("P" + i));
@@ -129,10 +144,89 @@ class VisitorBulkJobRunnerTest {
 
         runner.process(jobId, rows);
 
-        verify(jobRepository).updateProgress(eq(jobId), eq(100), eq(100), eq(0), any());
-        verify(jobRepository).updateProgress(eq(jobId), eq(200), eq(200), eq(0), any());
-        verify(jobRepository).updateProgress(eq(jobId), eq(250), eq(250), eq(0), any());
-        verify(jobRepository, org.mockito.Mockito.times(3)).updateProgress(eq(jobId), anyInt(), anyInt(), anyInt(), any());
+        verify(visitorBenefitService, org.mockito.Mockito.times(3)).provisionCatalogBenefits(any());
+    }
+
+    @Test
+    void abortsAfterConsecutiveDatabaseConnectionFailuresInsteadOfGrindingThroughEveryRow() {
+        org.mockito.Mockito.when(visitorService.createForBulk(any()))
+                .thenAnswer(inv -> created(UUID.randomUUID()))
+                .thenAnswer(inv -> created(UUID.randomUUID()))
+                .thenAnswer(inv -> created(UUID.randomUUID()))
+                .thenThrow(new org.springframework.transaction.CannotCreateTransactionException(
+                        "Could not open JPA EntityManager for transaction",
+                        new java.sql.SQLTransientConnectionException("Connection is not available")));
+        List<VisitorRequest> rows = new ArrayList<>();
+        for (int i = 0; i < 50; i++) {
+            rows.add(row("P" + i));
+        }
+
+        runner.process(jobId, rows);
+
+        verify(visitorService, org.mockito.Mockito.times(3 + VisitorBulkJobRunner.MAX_CONSECUTIVE_INFRA_FAILURES))
+                .createForBulk(any());
+        verify(jobRepository).updateProgress(eq(jobId), eq(8), eq(3), eq(5), any());
+        assertThat(job.getStatus()).isEqualTo(BulkJobStatus.FAILED);
+        assertThat(job.getFinishedAt()).isNotNull();
+        assertThat(job.getFailureReason()).contains("5 consecutive").contains("row 8 of 50")
+                .contains("42 rows were not attempted");
+        // the three visitors that were created before the abort are still finished off
+        verify(visitorBenefitService).provisionCatalogBenefits(org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 3));
+        verify(minetVisitorSyncService).syncVisitors(org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 3));
+        ArgumentCaptor<List<VisitorBulkJobError>> errors = ArgumentCaptor.forClass(List.class);
+        verify(errorRepository).saveAll(errors.capture());
+        assertThat(errors.getValue()).hasSize(5);
+    }
+
+    @Test
+    void doesNotAbortWhenConnectionFailuresAreInterleavedWithSuccesses() {
+        RuntimeException poolTimeout = new org.springframework.transaction.CannotCreateTransactionException("pool");
+        org.mockito.Mockito.when(visitorService.createForBulk(any())).thenAnswer(new org.mockito.stubbing.Answer<VisitorResponse>() {
+            private int calls;
+
+            @Override
+            public VisitorResponse answer(org.mockito.invocation.InvocationOnMock inv) {
+                if (calls++ % 2 == 0) {
+                    throw poolTimeout;
+                }
+                return created(UUID.randomUUID());
+            }
+        });
+        List<VisitorRequest> rows = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            rows.add(row("P" + i));
+        }
+
+        runner.process(jobId, rows);
+
+        assertThat(job.getStatus()).isEqualTo(BulkJobStatus.COMPLETED);
+        verify(visitorService, org.mockito.Mockito.times(20)).createForBulk(any());
+    }
+
+    @Test
+    void doesNotAbortOnOrdinaryRowFailures() {
+        org.mockito.Mockito.when(visitorService.createForBulk(any()))
+                .thenThrow(new IllegalStateException("Visitor already exists with passport number: X"));
+        List<VisitorRequest> rows = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            rows.add(row("P" + i));
+        }
+
+        runner.process(jobId, rows);
+
+        assertThat(job.getStatus()).isEqualTo(BulkJobStatus.COMPLETED);
+        verify(visitorService, org.mockito.Mockito.times(20)).createForBulk(any());
+        verify(jobRepository).updateProgress(eq(jobId), eq(20), eq(0), eq(20), any());
+    }
+
+    @Test
+    void recognisesDatabaseConnectionFailuresAnywhereInTheCauseChain() {
+        assertThat(VisitorBulkJobRunner.isInfrastructureFailure(new RuntimeException("wrapper",
+                new org.hibernate.exception.JDBCConnectionException("x", new java.sql.SQLException("y"))))).isTrue();
+        assertThat(VisitorBulkJobRunner.isInfrastructureFailure(
+                new org.springframework.dao.DataAccessResourceFailureException("down"))).isTrue();
+        assertThat(VisitorBulkJobRunner.isInfrastructureFailure(new IllegalStateException("duplicate"))).isFalse();
+        assertThat(VisitorBulkJobRunner.isInfrastructureFailure(null)).isFalse();
     }
 
     @Test
