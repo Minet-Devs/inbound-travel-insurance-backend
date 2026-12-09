@@ -65,7 +65,9 @@ class MinetVisitorSyncServiceImplTest {
         rejectedVisitor.setPassportNumber("REJECTED");
         when(visitorService.getEntitiesByIds(java.util.List.of(noSerial, rejected, visitorId)))
                 .thenReturn(java.util.List.of(withoutSerial, rejectedVisitor, good));
-        doThrow(new MinetClientException("rejected")).when(minetClient)
+        // lenient: visitors are sent concurrently, and strict stubs would throw PotentialStubbingProblem
+        // for the good visitor's call (different args) and make the service count it as failed.
+        org.mockito.Mockito.lenient().doThrow(new MinetClientException("rejected")).when(minetClient)
                 .sendVisitor(MinetVisitorSyncListener.toRequest(rejectedVisitor), "tok");
 
         int sent = service.syncVisitors(java.util.List.of(noSerial, rejected, visitorId));
