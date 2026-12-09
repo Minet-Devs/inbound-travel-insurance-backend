@@ -1,5 +1,6 @@
 package com.travel.insurance.preauthorization;
 
+import com.travel.insurance.minet.MinetPreauthOutbox;
 import com.travel.insurance.benefit.BenefitService;
 import com.travel.insurance.common.domain.MinetCaptureType;
 import com.travel.insurance.common.domain.MinetImportResult;
@@ -67,6 +68,8 @@ class PreauthorizationServiceImplMinetTest {
     private EventPublisher eventPublisher;
     @Mock
     private CurrencyConversionService currencyConversionService;
+    @Mock
+    private MinetPreauthOutbox minetPreauthOutbox;
 
     private PreauthorizationServiceImpl service;
 
@@ -84,7 +87,7 @@ class PreauthorizationServiceImplMinetTest {
                 preauthorizationRepository, preauthorizationEnhancementRepository, preauthorizationItemRepository,
                 new PreauthorizationMapper(), policyService, benefitService, visitorService, icd11CodeService,
                 serviceProviderService, insurerService, medicalServiceService, eventPublisher,
-                currencyConversionService);
+                currencyConversionService, minetPreauthOutbox);
         Visitor visitor = new Visitor();
         visitor.setId(visitorId);
         visitor.setPolicyId(policyId);
@@ -179,6 +182,8 @@ class PreauthorizationServiceImplMinetTest {
         assertThat(preauthorization.getStatusChangedAt()).isEqualTo(changedAt);
         assertThat(preauthorization.getStatusComments()).isEqualTo("reduced");
         assertThat(preauthorization.getMinetLastEventId()).isEqualTo("e-1");
+        // Minet's own decision is not sent back to Minet
+        org.mockito.Mockito.verifyNoInteractions(minetPreauthOutbox);
     }
 
     @Test

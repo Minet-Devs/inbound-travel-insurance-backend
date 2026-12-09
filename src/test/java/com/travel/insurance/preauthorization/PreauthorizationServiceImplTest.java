@@ -2,6 +2,7 @@ package com.travel.insurance.preauthorization;
 
 import java.util.Set;
 import java.time.ZoneOffset;
+import com.travel.insurance.minet.MinetPreauthOutbox;
 import com.travel.insurance.preauthorization.dto.ServiceProviderPreauthorizationDistribution;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDashboardSummary;
 import com.travel.insurance.preauthorization.dto.InsurerPreauthorizationDistribution;
@@ -111,6 +112,8 @@ class PreauthorizationServiceImplTest {
 
     @Mock
     private CurrencyConversionService currencyConversionService;
+    @Mock
+    private MinetPreauthOutbox minetPreauthOutbox;
 
     private final PreauthorizationMapper preauthorizationMapper = new PreauthorizationMapper();
 
@@ -130,7 +133,7 @@ class PreauthorizationServiceImplTest {
                 preauthorizationRepository, preauthorizationEnhancementRepository, preauthorizationItemRepository,
                 preauthorizationMapper, policyService, benefitService, visitorService, icd11CodeService,
                 serviceProviderService, insurerService, medicalServiceService, eventPublisher,
-                currencyConversionService);
+                currencyConversionService, minetPreauthOutbox);
 
         lenient().when(policyService.getEntityById(policyId)).thenReturn(activePolicy());
         lenient().when(visitorService.getEntityById(visitorId)).thenReturn(visitor());
@@ -827,6 +830,8 @@ class PreauthorizationServiceImplTest {
 
         assertThat(response.approvedAmount()).isEqualByComparingTo("500.00");
         verify(eventPublisher).publish(eq(RabbitConfig.PREAUTHORIZATION_DECIDED_KEY), any());
+        // the decision is copied to Minet
+        verify(minetPreauthOutbox).markChanged(pending);
     }
 
     @Test
