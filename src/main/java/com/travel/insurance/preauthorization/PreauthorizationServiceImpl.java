@@ -13,6 +13,7 @@ import com.travel.insurance.icd11.Icd11Code;
 import com.travel.insurance.icd11.Icd11CodeService;
 import com.travel.insurance.insurer.InsurerService;
 import com.travel.insurance.medicalservice.MedicalServiceService;
+import com.travel.insurance.minet.MinetPreauthOutbox;
 import com.travel.insurance.policy.Policy;
 import com.travel.insurance.policy.PolicyService;
 import com.travel.insurance.policy.PolicyStatus;
@@ -107,6 +108,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
     private final MedicalServiceService medicalServiceService;
     private final EventPublisher eventPublisher;
     private final CurrencyConversionService currencyConversionService;
+    private final MinetPreauthOutbox minetPreauthOutbox;
 
     @Override
     public PreauthorizationResponse create(PreauthorizationRequest request) {
@@ -125,6 +127,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         PreauthorizationEnhancement enhancement = preauthorizationEnhancementRepository.save(
                 preauthorizationMapper.toEnhancement(saved.getId(), request));
         saveItems(enhancement.getId(), request.preauthorizationItems());
+        minetPreauthOutbox.markChanged(saved);
         return enrich(saved);
     }
 
@@ -170,6 +173,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         preauthorizationItemRepository.deleteAll(
                 preauthorizationItemRepository.findAllByEnhancementId(savedEnhancement.getId()));
         saveItems(savedEnhancement.getId(), request.preauthorizationItems());
+        minetPreauthOutbox.markChanged(saved);
         return enrich(saved);
     }
 
@@ -239,7 +243,9 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         preauthorization.setApprovedAmountInDollars(toDollars(preauthorization));
         preauthorization.setStatus(PreauthorizationStatus.APPROVED);
         preauthorization.setDecisionReason(OFFLINE_APPROVAL_REASON);
-        return preauthorizationRepository.save(preauthorization).getId();
+        Preauthorization saved = preauthorizationRepository.save(preauthorization);
+        minetPreauthOutbox.markChanged(saved);
+        return saved.getId();
     }
 
     /**
@@ -429,7 +435,9 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         }
         openRound(preauthorization, request.medicalServiceId(), request.preauthorizationItems(), false, null);
         preauthorization.setStatus(PreauthorizationStatus.PENDING);
-        return enrich(preauthorizationRepository.save(preauthorization));
+        Preauthorization saved = preauthorizationRepository.save(preauthorization);
+        minetPreauthOutbox.markChanged(saved);
+        return enrich(saved);
     }
 
     @Override
@@ -451,7 +459,9 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
                 request.note());
         preauthorization.setDischargeDate(request.dischargeDate());
         preauthorization.setStatus(PreauthorizationStatus.DISCHARGE_REQUESTED);
-        return enrich(preauthorizationRepository.save(preauthorization));
+        Preauthorization saved = preauthorizationRepository.save(preauthorization);
+        minetPreauthOutbox.markChanged(saved);
+        return enrich(saved);
     }
 
     /**
@@ -535,6 +545,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
                 : List.of();
         applyDecision(preauthorization, round, items, approvedEarlier, request, dischargeReview);
         Preauthorization saved = preauthorizationRepository.save(preauthorization);
+        minetPreauthOutbox.markChanged(saved);
         publishDecided(saved);
         return enrich(saved);
     }
@@ -682,7 +693,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         Preauthorization preauthorization = getEntityById(id);
         if (!java.util.Objects.equals(preauthorization.getServiceProviderId(), serviceProviderId)) {
             preauthorization.setServiceProviderId(serviceProviderId);
-            preauthorizationRepository.save(preauthorization);
+            minetPreauthOutbox.markChanged(preauthorizationRepository.save(preauthorization));
         }
     }
 

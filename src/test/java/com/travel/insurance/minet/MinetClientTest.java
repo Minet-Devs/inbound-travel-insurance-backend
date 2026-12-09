@@ -24,6 +24,7 @@ class MinetClientTest {
     private static final String TOKEN_URL = "http://minet/token";
     private static final String VISITORS_URL = "http://minet/visitors";
     private static final String CLAIMS_URL = "http://minet/claims/inbound/create";
+    private static final String PREAUTHS_URL = "http://minet/inbound-claims/inbound-preauths";
     private static final String SCHEME_ID = "3b83907b-0bf8-47cb-ab00-8055c050f7fe";
 
     private MockRestServiceServer server;
@@ -40,6 +41,7 @@ class MinetClientTest {
         properties.setTokenUrl(TOKEN_URL);
         properties.setVisitorsUrl(VISITORS_URL);
         properties.setClaimsUrl(CLAIMS_URL);
+        properties.setPreauthsUrl(PREAUTHS_URL);
         properties.setInboundSchemeId(SCHEME_ID);
         properties.setBasicAuthorization("basic-secret");
         properties.setClientId("dev-application");
@@ -103,7 +105,8 @@ class MinetClientTest {
                     new MinetClaimRequest.Invoice("INV030212983", "2026-11-06", new java.math.BigDecimal("60000"), "KES",
                             "Grouped Service", "Grouped Department"),
                     new MinetClaimRequest.Invoice("INV030212984", "2026-11-07", new java.math.BigDecimal("40000"), "KES",
-                            "Grouped Service", "Grouped Department")));
+                            "Grouped Service", "Grouped Department")),
+            "9c0f4b9e-51a4-4b55-9a35-1d1e0f6f2a10");
 
     @Test
     void postsClaimWithSchemePublicIdQueryAndBearerToken() {
@@ -114,6 +117,7 @@ class MinetClientTest {
                 .andExpect(header("Authorization", "Bearer tok123"))
                 .andExpect(jsonPath("$.providerName").value("AGA KHAN HOSPITAL NAIROBI"))
                 .andExpect(jsonPath("$.providerId").value("MSP-1001"))
+                .andExpect(jsonPath("$.inboundPreauthReference").value("9c0f4b9e-51a4-4b55-9a35-1d1e0f6f2a10"))
                 .andExpect(jsonPath("$.passportNumber").value("7777"))
                 .andExpect(jsonPath("$.claimDate").value("2026-11-06"))
                 .andExpect(jsonPath("$.amountClaimed").value(100000))
@@ -167,5 +171,49 @@ class MinetClientTest {
 
         assertThatThrownBy(() -> client.sendClaim(claimRequest))
                 .isInstanceOf(MinetClientException.class);
+    }
+
+    @Test
+    void postsPreauthToMinetIntegrationsWithBearerToken() {
+        server.expect(requestTo(TOKEN_URL))
+                .andRespond(withSuccess("{\"access_token\":\"tok123\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(PREAUTHS_URL))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer tok123"))
+                .andExpect(jsonPath("$.eventId").value("pa-1:3"))
+                .andExpect(jsonPath("$.inboundPreauthId").value("pa-1"))
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.member.passportNumber").value("7777"))
+                .andExpect(jsonPath("$.provider.minetServiceProviderId").value("MSP-1001"))
+                .andExpect(jsonPath("$.schemePublicId").value(SCHEME_ID))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withStatus(org.springframework.http.HttpStatus.ACCEPTED));
+
+        client.sendPreauth(preauthExport());
+
+        server.verify();
+    }
+
+    @Test
+    void preauthRefusedByMinetCarriesItsStatus() {
+        server.expect(requestTo(TOKEN_URL))
+                .andRespond(withSuccess("{\"access_token\":\"tok123\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(PREAUTHS_URL))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withStatus(org.springframework.http.HttpStatus.BAD_REQUEST));
+
+        MinetClientException e = org.junit.jupiter.api.Assertions.assertThrows(MinetClientException.class,
+                () -> client.sendPreauth(preauthExport()));
+        org.junit.jupiter.api.Assertions.assertEquals(400, e.getStatusCode());
+    }
+
+    private static MinetPreauthExport preauthExport() {
+        return new MinetPreauthExport("pa-1:3", "pa-1", "APPROVED", "OUTPATIENT",
+                new java.math.BigDecimal("5000"), new java.math.BigDecimal("5000"), null, null,
+                "2026-12-01", null, "Consultation", "ok", "Jane Doe", "2026-12-01T08:00:00Z",
+                "Front Desk", "2026-12-01T07:00:00Z", "2026-12-01T08:00:00Z",
+                new MinetPreauthExport.Member("7777", "John Visitor"),
+                new MinetPreauthExport.Provider("MSP-1001", "AGA KHAN HOSPITAL NAIROBI"),
+                "Medical Expenses", "Inbound Insurer", "NOINJ", "No Injury", SCHEME_ID);
     }
 }

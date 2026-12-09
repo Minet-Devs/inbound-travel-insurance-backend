@@ -101,7 +101,8 @@ public class MinetClaimSyncServiceImpl implements MinetClaimSyncService {
                         i.totalAmount(),
                         i.currency(),
                         GROUPED_SERVICE,
-                        GROUPED_DEPARTMENT)).toList());
+                        GROUPED_DEPARTMENT)).toList(),
+                claim.getPreauthorizationId() != null ? claim.getPreauthorizationId().toString() : null);
     }
 
     private Icd11CodeResponse diagnosis(UUID id) {

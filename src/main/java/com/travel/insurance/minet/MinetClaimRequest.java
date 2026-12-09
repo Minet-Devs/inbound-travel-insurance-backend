@@ -18,7 +18,9 @@ public record MinetClaimRequest(
         BigDecimal claimAmountUsd,
         BigDecimal exchangeRate,
         String inboundClaimReference,
-        List<Invoice> invoices) {
+        List<Invoice> invoices,
+        /** Our pre-authorization the claim came from, if any; Minet links the claim to its copy of it. */
+        String inboundPreauthReference) {
 
     /** One invoice of the claim. Sent as an array even when the claim has a single invoice. */
     public record Invoice(

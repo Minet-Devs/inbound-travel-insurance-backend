@@ -2237,6 +2237,7 @@ Every claim created by converting a pre-authorization is pushed to Minet's inbou
 | `invoices[].service` / `invoices[].department` | the literals `Grouped Service` / `Grouped Department`, on every invoice entry |
 | `claimAmountUsd` / `exchangeRate` | `claimedAmountBase` / `exchangeRate` |
 | `inboundClaimReference` | the claim id |
+| `inboundPreauthReference` | the pre-authorization the claim was converted from (`claims.preauthorization_id`), else null; Minet links the claim to its copy of that pre-authorization |
 
 - **No Minet provider id:** if the claim has no service provider, or the provider has no
   `minetServiceProviderId`, nothing is sent (listener logs a warning; the resend endpoint returns `409`).
@@ -2330,6 +2331,195 @@ Package `minet`: `MinetInboundRecordController` → `MinetInboundRecordService`,
   - `claims`: `minet_claim_id`, `minet_claim_number`, `minet_claim_type`.
   - `preauthorizations`: `minet_preauth_id`, `minet_preauth_number`, `minet_preauth_type`,
     `minet_last_event_id`, `status_changed_at`, `status_comments`.
+
+### Pre-authorizations raised here (Inbound → Minet)
+
+Every pre-authorization raised here (`source = INBOUND`) is copied into Minet, so Minet sees the same pre-auth as a
+Proxy pre-authorization that skips Minet's approval workflow. The copy follows our status, and Minet staff can only
+view it unless Minet turns on "Minet can act on Inbound pre-authorizations" in its pre-authorization settings. When
+that is on, Minet's decisions come back through the preauth-status webhook above like any other Minet status change.
+
+- **Outbox** (`MinetPreauthOutbox`, table `minet_preauth_sync`, `V202612091000__minet_preauth_sync.sql`): one row
+  per pre-authorization (`preauth_id`). `markChanged` runs in the same transaction as the change and raises
+  `change_version` (the first change inserts the row with version 1). Called after the save in
+  `PreauthorizationServiceImpl.create`, `update`, `createOfflineApproval`, `submitEnhancement`, `requestDischarge`,
+  `decide` and `reassignServiceProvider`. Not called by `importFromMinet` or `applyMinetStatusUpdate`, and a `MINET`
+  pre-authorization is skipped, so Minet's own changes are never sent back.
+- **Sender** (`MinetPreauthSyncJob` every `app.minet.preauth-sync.delay-ms`, default 15 s, batches of
+  `app.minet.preauth-sync.batch-size`, default 50; `MinetPreauthSyncService`): rows with
+  `change_version > sent_version` and `next_attempt_at <= now`. Each send carries the pre-authorization's full
+  current state, so only the latest state matters and several changes may go as one.
+  - Success → `sent_version = <the version sent>` (only if higher), `attempts = 0`. A change recorded while sending
+    keeps the row due.
+  - Failure (Minet unreachable or any non-2xx) → `attempts + 1`, `next_attempt_at = now + 2^(attempts-1)` minutes,
+    at most 60; `last_error` keeps the message. A new change makes the row due again at once.
+  - A deleted pre-authorization, or a `MINET` one, is settled (`sent_version = change_version`) without sending.
+  - Off when `app.minet.preauths-url` (env `MINET_PREAUTHS_URL`) is blank.
+- **Request:** `POST app.minet.preauths-url` (default
+  `https://api.healthcare.minet.co.ke/api/v1/inbound-claims/inbound-preauths`, Minet's integrations service), same
+  OAuth bearer token as the visitor sync. Minet answers `202` once it has recorded the change and applies it
+  shortly after. A record it cannot match yet (member, benefit, provider, insurer) is retried on Minet's side for
+  3 days and shown to Minet staff. JSON (`MinetPreauthExport`):
+
+| Field | Source |
+|---|---|
+| `eventId` | `<preauth id>:<change_version>`; Minet ignores a repeated one |
+| `inboundPreauthId` | the pre-authorization id (Minet keeps it as `inboundPreauthReference`) |
+| `status` / `visitType` | `PreauthorizationStatus` / `VisitType` names |
+| `requestedAmount` / `approvedAmount` / `exchangeRate` / `approvedAmountInDollars` | as stored (KES) |
+| `treatmentDate` / `dischargeDate` | `yyyy-MM-dd` |
+| `serviceDescription` / `decisionReason` | as stored |
+| `decidedBy` / `requestedBy` | user's first and last name (else email) of `decidedBy` / `createdBy` |
+| `decidedAt` / `requestedAt` / `changedAt` | ISO instants of `decidedAt` / `createdDate` / `updatedDate`; Minet ignores a `changedAt` older than the last one it applied |
+| `member.passportNumber` / `member.fullName` | visitor passport (decrypted; Minet's member number) / full name |
+| `provider.minetServiceProviderId` / `provider.name` | service provider |
+| `benefitName` / `insurerName` | benefit name / insurer name |
+| `diagnosisCode` / `diagnosisDescription` | ICD-11 code / title |
+| `schemePublicId` | `app.minet.inbound-scheme-id` |
+
+  A detail that cannot be looked up (deleted user, benefit, …) is sent as null rather than holding back the copy.
+
+## Cellulant (Tingg) Hosted Checkout
+
+The `cellulant` package generates a Tingg **Express hosted-checkout** payment link and can ask Tingg
+for a checkout's status. It does not track payments itself; the public purchase flow
+([Public Visitor Purchase](#public-visitor-purchase)) is its consumer.
+
+- **Endpoint:** `POST /api/v1/payments/cellulant/checkout-link` (any authenticated user).
+  Body `CheckoutLinkRequest`: `amount` (> 0), `currencyCode`, `accountNumber`, `msisdn`,
+  `customerFirstName`, `customerLastName`, `customerEmail`, `successRedirectUrl`,
+  `failRedirectUrl`, optional `description` and `merchantTransactionId` (a random UUID is
+  generated when omitted; Tingg needs it unique per request). Returns
+  `CheckoutLinkResponse { merchantTransactionId, paymentUrl }`; redirect the customer to `paymentUrl`.
+- **How the link is built:** `CellulantCheckoutServiceImpl` assembles the Express payload
+  (`merchantTransactionID`, `requestAmount`, `currencyCode`, `accountNumber`, `serviceCode`,
+  `countryCode`, `MSISDN`, customer fields, redirect URLs, `paymentWebhookUrl`,
+  `requestDescription` when given), `CellulantPayloadEncryptor` encrypts it, and the URL is
+  `<checkout-url>?accessKey=…&params=<encrypted>&countryCode=…`. Encryption is AES-CBC
+  (PKCS#5 padding); key = first 32 hex chars of SHA-256(`secret-key`), IV = first 16 hex chars of
+  SHA-256(`iv-key`); the ciphertext is base64-encoded twice (Tingg's reference algorithm).
+- **Config:** `app.cellulant.*` (`CellulantProperties`), overridable via `CELLULANT_*` env vars:
+  `CHECKOUT_URL` (defaults to the sandbox redirect URL; production is
+  `https://checkout.tingg.africa/express/checkout`), `SERVICE_CODE`, `ACCESS_KEY`, `SECRET_KEY`,
+  `IV_KEY`, `COUNTRY_CODE` (default `KE`), `WEBHOOK_URL` (required by Tingg; without it checkout fails with `invalid callback_url`). Credentials have **no defaults** in
+  `application.yml` and must be supplied through the environment. If any of these
+  (other than the checkout URL and country code defaults) is blank the endpoint returns `409` ("Cellulant checkout is not configured").
+- **Status query:** `CellulantCheckoutService.queryPaymentStatus(merchantTransactionId)` →
+  `CellulantStatusClient` calls Tingg's Custom Checkout API: `POST <api-url>/oauth/token`
+  (`client_credentials`, token valid ~2 minutes so one is fetched per call) then
+  `POST <api-url>/requests/query-status` with `merchantTransactionID` + `serviceCode`. Result is a
+  `CellulantPaymentStatus` (`requestStatusCode`, `requestAmount`, `requestCurrencyCode`,
+  `checkoutRequestId`, `paymentReference`); `178`/`183` mean paid. Config: `CELLULANT_API_URL`
+  (default the sandbox `.../approval/checkout-translation-service/custom`), `CELLULANT_CLIENT_ID`,
+  `CELLULANT_CLIENT_SECRET`, `CELLULANT_VERIFY_CALLBACKS` (default `true`). Failures raise
+  `CellulantClientException` (→ 502). Not verified against Tingg's live API: the docs present
+  it as a Custom Checkout endpoint, so confirm an Express-only merchant can call it.
+- **Not used:** `ApiKey` and `PaymentOptionCode`.
+
+## Public Visitor Purchase
+
+The `publicpurchase` package lets a visitor buy cover for themselves with no login: they register
+(a `PENDING` visitor is created), pay through Cellulant, and the visitor becomes `ACTIVE` on confirmed
+payment, which triggers the existing certificate email. Contract used by the VMIP `/purchase` page.
+
+- **Endpoints** (all `permitAll` in `SecurityConfig`, no JWT, no CSRF; CORS is configured at the nginx proxy):
+  - `POST /api/v1/public/purchase/eta-check` `{passportNumber, nationality}` → `{status: PAID|NOT_FOUND, etaReference?}`.
+    EAC nationalities (`BDI COD KEN RWA SOM SSD TZA UGA`) return `PAID` without a lookup. Source failure → `503`;
+    never `PAID` on error.
+  - `POST /api/v1/public/purchase/applications` — multipart: `application` (JSON `PurchaseApplicationRequest`),
+    `passportBioPage` (JPEG/PNG/PDF), `facePhoto` (JPEG/PNG), each ≤ 5 MB, type checked by magic bytes.
+    → `201 {applicationId, reference (VIS-nnnnnn), status: PENDING_PAYMENT, amount, currency}`.
+    Errors: `400` validation, `409` passport already registered, `413` file too large, `415` bad type, `503` eTA down.
+  - `POST /api/v1/public/purchase/applications/{id}/payment` → `{checkoutUrl, chargedAmount, chargedCurrency,
+    exchangeRate}`. The price (USD) comes from the application and is **converted at a fixed rate**
+    (`app.public-purchase.exchange-rate`, env `PUBLIC_PURCHASE_EXCHANGE_RATE`, default `130.00` KES per USD; there is no exchange-rate
+    API for purchases, so update it when the rate moves) into `app.public-purchase.payment-currency` (default `KES`; Tingg only
+    accepts the currencies enabled for the merchant's country, `USD` fails for `KE`) before the checkout link is requested, rounded to
+    2 dp half-up; the visitor sees `chargedAmount`/`chargedCurrency` at Tingg. A missing or non-positive rate → `409` and no attempt is
+    created. If payment currency = price currency there is no conversion (rate 1). `404` unknown, `409` already paid or expired. Each call
+    creates a new `PurchasePaymentAttempt` with its own rate; the callback amount check uses that attempt's charged amount/currency
+    (older attempts without them fall back to the application price).
+  - `GET /api/v1/public/purchase/applications/{id}/payment-status` → `{status: PENDING|PAID|FAILED, reference,
+    amount, currency, paymentReference?}`; no personal data. `FAILED` = latest attempt failed or the application expired.
+  - `POST /api/v1/public/purchase/payments/callback` — Cellulant's payment notification (not called by the browser).
+  - `GET /api/v1/public/purchase/payment-result/{success|fail}` — static HTML pages the visitor lands on after the Tingg checkout
+    (the success page says the payment is being confirmed; it does not prove payment). Any other outcome → `404`.
+    Replies in Tingg's ack format: `183` processed, `180` not processed.
+- **Server-side rules** (`PublicPurchaseServiceImpl.validate`): `KEN` rejected; passport `^[A-Z0-9]{6,12}$` (upper-cased);
+  passport expiry ≥ `dateIn` + 6 months; `dateOfBirth` ≥ 1900-01-01 and past; `dateIn` ≥ today (Africa/Nairobi);
+  `dateOut` > `dateIn` (plus the existing 1–365 day cover rule in `VisitorServiceImpl`); E.164 phones; gender `MALE|FEMALE`;
+  reason for travel in `TOURISM BUSINESS FAMILY CONFERENCE STUDY OTHER`. Non-EAC nationals: the eTA is re-checked server-side;
+  with `app.public-purchase.eta.enforce=true` `NOT_FOUND` → `400` and nothing is saved, but enforcement is **off by default**
+  (the result is only recorded in `etaReference`, and an eTA source outage is ignored). EAC nationals (other than Kenya) are exempt from the eTA only,
+  not from insurance: they buy cover like anyone else. Only `KEN` is rejected.
+- **Premium:** flat for the stay, by whole years on `dateIn`: `< 18` → `app.public-purchase.minor-premium` (22), else
+  `adult-premium` (44), currency `app.public-purchase.currency` (USD). The client never sends a price.
+- **Passport scan (prefill):** `POST /api/v1/public/purchase/passport-scan` (multipart part `passportBioPage`: JPEG/PNG/PDF ≤ 5 MB, public)
+  → `{found, valid, documentNumber, nationality, issuingState, dateOfBirth, expiryDate, sex (M|F|X), surname, givenNames, mrz}`.
+  Nothing is stored. `PassportImageLoader` decodes the image (PDF: first page at 300 DPI via PDFBox; refuses > 40 MP), crops the bottom
+  40% / 28% / 20%, grayscales, scales to 2200 px wide and stretches contrast; `TesseractCliOcrEngine` runs the `tesseract` CLI on each
+  crop (`--psm 6`, MRZ character whitelist) until `MrzParser` (port of the frontend `mrz.ts`: OCR confusion fixes, ambiguous
+  passport-number characters resolved by check digit) yields a check-digit-valid MRZ, else the best partial reading, else
+  `found=false` (still `200`). `valid=true` means the number, DOB and expiry check digits passed; the form may then send `mrz`
+  back as `passportMrz` with `passportVerified=true`. Errors: `429` over `max-scans-per-minute` per client IP
+  (`request.getRemoteAddr()`; behind a proxy set `server.forward-headers-strategy`), `503` when Tesseract is missing, times out
+  or all `max-concurrent` slots stay busy, `400`/`415` for a bad upload. The Dockerfile runtime image installs
+  `tesseract-ocr` + English data. Config (`app.public-purchase.ocr.*`): `TESSERACT_PATH` (default `tesseract`),
+  `PUBLIC_PURCHASE_OCR_TIMEOUT` (`PT20S`), `PUBLIC_PURCHASE_OCR_MAX_SCANS_PER_MINUTE` (10), `PUBLIC_PURCHASE_OCR_MAX_CONCURRENT` (2).
+- **Passport MRZ:** `passportVerified=true` requires `passportMrz`; `MrzVerifier` re-parses it (one or two 44-char lines; document-number, DOB and expiry check digits, composite ignored; ICAO country codes such as `D<<` map to ISO) and it must
+  agree with passport number (first 9 chars), nationality, DOB, expiry and sex, else `400`. `passportVerified=false` is accepted and
+  stored as `Visitor.passportVerified=false` for manual review (an unverified EAC claim bypasses the eTA check).
+- **Data:** `Visitor` gains `passportExpiryDate` and `passportMrz` (encrypted), `passportVerified`, `passportBioPageUrl`,
+  `locale` and `source` (`ADMIN` default | `PUBLIC_PURCHASE`, enum `VisitorSource`). `PurchaseApplication`
+  (`purchase_applications`: `visitorId` (ID only), `reference`, `amount`, `currency`, `status`, `expiresAt`, `paidAt`,
+  `paymentReference`) and `PurchasePaymentAttempt` (`purchase_payment_attempts`: `applicationId`, `merchantTransactionId`
+  (unique, sent to Tingg), `status`, `checkoutUrl`, `providerReference`, `rawCallback`, and the charge: `amount`, `currency`, `exchangeRate`). `applicationId` is the
+  application row id and stays stable across retries.
+- **Files:** stored through `DocumentService.storeVisitorFile` as `documents` rows with owner `VISITOR` and type
+  `FACE_PHOTO` / `PASSPORT_BIO_PAGE`; `Visitor.facePhotoUrl` / `passportBioPageUrl` hold `/api/v1/documents/{id}/content`.
+  Reading them back requires `ADMIN` or `CONTACT_CENTER`.
+- **Statuses and transitions:** `PurchaseApplicationStatus` `PENDING_PAYMENT → PAID | EXPIRED`;
+  `PaymentAttemptStatus` `PENDING → PAID | FAILED`; visitor `PENDING → ACTIVE` through
+  `VisitorService.updateVisitorStatus` on confirmed payment (publishes `VisitorStatusChangedEvent`, so the certificate
+  email goes out after commit). `VisitorService.createPendingForPublicPurchase` creates the `PENDING` visitor (no
+  certificate serial until activation) and publishes `VisitorCreatedEvent`, so the insurer's policy token is consumed at creation.
+- **Callback handling (`handleCallback`):** idempotent per attempt; the application row is locked. With
+  `app.cellulant.verify-callbacks=true` (default) the payload is **not trusted**: status, amount and currency are re-queried from
+  Tingg (`queryPaymentStatus`); if that fails the reply is `180` so Tingg retries. A paid status must match the application amount
+  and currency, else the attempt is `FAILED` and the reply is `180`. On success: attempt `PAID`, application `PAID`,
+  `Visitor.paymentReference` / `premiumAmountPaid` recorded, visitor `ACTIVE`. Failed statuses (`99 101 102 129 179 180`) mark
+  the attempt `FAILED` and leave the visitor `PENDING` so the visitor can retry. A payment for an expired application is
+  rejected and one for an already-paid application is logged; both need a manual refund.
+- **Duplicate passport / resume:** an unpaid `PENDING_PAYMENT` application for the same passport is replaced (old application
+  `EXPIRED`, old visitor soft-deleted, which restores the token and frees the partial unique passport index); any other existing
+  visitor with that passport → `409`. Repeat travellers whose earlier visitor is not deleted stay blocked in v1.
+- **Expiry:** `PurchaseApplicationExpiryJob` (`@Scheduled`, `app.public-purchase.expiry-job-interval`, default `PT15M`; disable with
+  `app.public-purchase.expiry-job.enabled=false`) expires `PENDING_PAYMENT` applications past `expiresAt`
+  (`app.public-purchase.application-expiry`, default `PT24H`) and soft-deletes their visitors via `VisitorService.delete`
+  (publishes `VisitorDeletedEvent`, restoring the quota).
+- **eTA source:** `EtaVerificationClient` (interface). The only implementation is `StubEtaVerificationClient`. By default
+  (`app.public-purchase.eta.simulate=true`, `PUBLIC_PURCHASE_ETA_SIMULATE`) it **simulates** a paid eTA (`SIM-ETA-<passport>`) for every
+  passport, for demos until a real eTA API exists. With simulation off, only passports in `stub-paid-passports`
+  (`PUBLIC_PURCHASE_ETA_STUB_PAID_PASSPORTS`) are paid and the rest are `NOT_FOUND`. `PUBLIC_PURCHASE_ETA_ENFORCE` (default `false`)
+  decides whether a missing eTA blocks purchase. Before going live, add a real client bean and set enforce to `true`.
+- **Insurer assignment (round robin):** by default every insurer in the system that has a policy takes part: public purchases rotate over
+  them (ordered by insurer id), each new application going to candidate `applications-so-far % n` (counted from `purchase_applications`,
+  so it survives restarts and works across instances); the visitor's insurer is that policy's insurer. An insurer with no policy
+  tokens left is skipped; if all are exhausted the purchase fails with `409` "No insurer has available policies left", and with no
+  insurers/policies at all `409` "Public purchase is not configured". `PUBLIC_PURCHASE_POLICY_IDS` (comma-separated) optionally
+  restricts the rotation to those policies (`PUBLIC_PURCHASE_POLICY_ID` is the single-policy form). With one candidate there is no
+  rotation. Concurrent requests can occasionally pick the same insurer (the counter is not locked).
+- **Config / env vars:** `PUBLIC_PURCHASE_POLICY_IDS` / `PUBLIC_PURCHASE_POLICY_ID` (optional; restrict the round robin, see above), `PUBLIC_PURCHASE_BASE_URL` (public https base URL of this backend, default
+  `https://api-dev.kenyacares.minet.co.ke`; Tingg redirects the visitor to `{base}/api/v1/public/purchase/payment-result/success` or
+  `/fail`, small static HTML pages served by `PaymentResultController`; Tingg's card form returned 403 for an `http://localhost`
+  return URL), `PUBLIC_PURCHASE_APP_URL` (target of the Continue button on those pages, default
+  `https://app.inboundtravelhealthinsurance.ke/login`), `PUBLIC_PURCHASE_ADULT_PREMIUM`, `PUBLIC_PURCHASE_MINOR_PREMIUM`,
+  `PUBLIC_PURCHASE_CURRENCY` (price currency), `PUBLIC_PURCHASE_PAYMENT_CURRENCY` (charged currency, default `KES`), `PUBLIC_PURCHASE_EXCHANGE_RATE` (fixed KES per USD, default `130.00`), `PUBLIC_PURCHASE_PAYMENT_PHONE` (**temporary** stand-in phone sent to Tingg instead of the visitor's, default `254700000000`, because Tingg's card form refused non-Kenyan numbers; set empty to send the visitor's own), `PUBLIC_PURCHASE_APPLICATION_EXPIRY`, `PUBLIC_PURCHASE_EXPIRY_JOB_INTERVAL`,
+  `PUBLIC_PURCHASE_ETA_STUB_PAID_PASSPORTS`, plus the `CELLULANT_*` settings above (`CELLULANT_WEBHOOK_URL` must be
+  `https://<host>/api/v1/public/purchase/payments/callback`).
+- **Not implemented yet:** per-IP rate limiting / CAPTCHA on these anonymous endpoints; the real eTA client; fallback status
+  polling against Tingg when the webhook is lost; Minet sync for visitors activated after creation (the sync listener only
+  runs on `VisitorCreatedEvent` and skips visitors without a certificate serial); localized emails by `locale`.
 
 ## OTP (Point-of-Service Verification)
 
