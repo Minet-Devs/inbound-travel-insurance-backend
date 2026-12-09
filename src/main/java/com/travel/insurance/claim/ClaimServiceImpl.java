@@ -15,6 +15,8 @@ import com.travel.insurance.claim.dto.ConvertInvoiceRequest;
 import com.travel.insurance.claim.dto.ConvertPreauthorizationRequest;
 import com.travel.insurance.claim.dto.InsurerClaimDistribution;
 import com.travel.insurance.claim.dto.ServiceProviderClaimDistribution;
+import com.travel.insurance.common.domain.MinetImportResult;
+import com.travel.insurance.common.domain.RecordSource;
 import com.travel.insurance.common.domain.VisitType;
 import com.travel.insurance.common.exception.ResourceNotFoundException;
 import com.travel.insurance.common.messaging.EventPublisher;
@@ -158,6 +160,11 @@ public class ClaimServiceImpl implements ClaimService {
     public ClaimResponse createFromPreauthorization(UUID preauthorizationId, ConvertPreauthorizationRequest request) {
         PreauthorizationResponse preauth = preauthorizationService.getById(preauthorizationId);
         assertProviderOwns(preauth);
+        if (preauthorizationService.isFromMinet(preauthorizationId)) {
+            // its claim is made in Minet and imported; converting here would create a duplicate in Minet
+            throw new IllegalStateException(
+                    "This pre-authorization was created in Minet; its claim is created in Minet");
+        }
         if (!preauth.status().isConvertibleToClaim(preauth.visitType())) {
             throw new IllegalStateException(preauth.visitType() == VisitType.INPATIENT
                     ? "An inpatient pre-authorization can be converted to a claim once its discharge is approved: "
@@ -587,6 +594,7 @@ public class ClaimServiceImpl implements ClaimService {
             return false;
         }
         if (status != null && !status.isBlank()) {
+            claim.setMinetStatus(status.trim());
             Optional<ClaimStatus> mapped = ClaimStatus.fromMinet(status);
             if (mapped.isPresent()) {
                 claim.setStatus(mapped.get());
@@ -609,6 +617,101 @@ public class ClaimServiceImpl implements ClaimService {
         }
         claimRepository.save(claim);
         return true;
+    }
+
+    /**
+     * Creates the claim Minet made for one of its members on an INBOUND scheme. A re-send of a claim already
+     * imported changes nothing and returns the existing id; later changes arrive as status events.
+     * Each Minet invoice becomes an invoice here, so the claimed amount is their total (as for any claim);
+     * Minet's own status is applied last, since invoices can only be added to an open claim.
+     */
+    @Override
+    public MinetImportResult importFromMinet(MinetClaimImport source) {
+        Optional<Claim> existing = claimRepository.findByMinetClaimId(source.minetClaimId());
+        if (existing.isPresent()) {
+            return new MinetImportResult(existing.get().getId(), false);
+        }
+        Visitor visitor = visitorService.getEntityById(source.visitorId());
+        Policy policy = policyService.getEntityById(visitor.getPolicyId());
+        benefitService.getEntityById(source.benefitId());
+        serviceProviderService.getById(source.serviceProviderId());
+
+        Claim claim = new Claim();
+        claim.setPolicyId(policy.getId());
+        claim.setInsurerId(policy.getInsurerId());
+        claim.setVisitorId(visitor.getId());
+        claim.setBenefitId(source.benefitId());
+        claim.setServiceProviderId(source.serviceProviderId());
+        claim.setPreauthorizationId(source.preauthorizationId());
+        if (source.diagnosisIds() != null) {
+            claim.getDiagnosisIds().addAll(source.diagnosisIds());
+        }
+        claim.setDescription(source.description());
+        claim.setVisitType(source.visitType());
+        if (source.currency() != null && !source.currency().isBlank()) {
+            claim.setCurrency(source.currency().trim().toUpperCase(Locale.ROOT));
+        }
+        claim.setClaimedAmount(source.claimedAmount());
+        claim.setApprovedAmount(source.approvedAmount());
+        claim.setStatus(ClaimStatus.OPEN);
+        claim.setSource(RecordSource.MINET);
+        claim.setMinetClaimId(source.minetClaimId());
+        claim.setMinetClaimNumber(source.minetClaimNumber());
+        claim.setMinetClaimType(source.type());
+        claim.setSentToMinet(true);
+        applyBaseConversion(claim);
+        claim = claimRepository.save(claim);
+
+        for (MinetClaimImport.Invoice invoice : Optional.ofNullable(source.invoices()).orElse(List.of())) {
+            InvoiceRequest request = toInvoiceRequest(claim, invoice);
+            if (request != null) {
+                // recalculates the claimed amount through onInvoiceChanged
+                invoiceService.create(request);
+            }
+        }
+
+        // a claim already checked out in Minet is submitted unless Minet says otherwise
+        claim.setStatus(ClaimStatus.fromMinet(source.minetStatus()).orElse(ClaimStatus.SUBMITTED));
+        if (source.minetStatus() != null && !source.minetStatus().isBlank()) {
+            claim.setMinetStatus(source.minetStatus().trim());
+        }
+        claim.setStatusChangedAt(Instant.now());
+        claim.setApprovedAmountBase(toApprovedBase(claim));
+        claim = claimRepository.save(claim);
+        if (claim.getPreauthorizationId() != null) {
+            preauthorizationService.markPreAuthorizationConvertedToClaim(claim.getPreauthorizationId());
+        }
+        return new MinetImportResult(claim.getId(), true);
+    }
+
+    /** Null when the invoice carries no positive amount (Inbound invoices need one). */
+    private static InvoiceRequest toInvoiceRequest(Claim claim, MinetClaimImport.Invoice invoice) {
+        List<InvoiceItemRequest> items = new ArrayList<>();
+        for (MinetClaimImport.Item item : Optional.ofNullable(invoice.items()).orElse(List.of())) {
+            if (item.amount() == null || item.amount().signum() <= 0) {
+                continue;
+            }
+            BigDecimal quantity = item.quantity() != null && item.quantity().signum() > 0
+                    ? item.quantity() : BigDecimal.ONE;
+            BigDecimal unitPrice = item.unitPrice() != null && item.unitPrice().signum() > 0
+                    ? item.unitPrice() : item.amount().divide(quantity, 2, RoundingMode.HALF_UP);
+            String description = item.description() == null || item.description().isBlank()
+                    ? "Service" : truncate(item.description().trim(), 1000);
+            items.add(new InvoiceItemRequest(null, description, quantity, unitPrice, item.amount(),
+                    item.serviceDate()));
+        }
+        BigDecimal total = invoice.totalAmount() != null && invoice.totalAmount().signum() > 0
+                ? invoice.totalAmount()
+                : items.stream().map(InvoiceItemRequest::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (total.signum() <= 0) {
+            return null;
+        }
+        String number = invoice.invoiceNumber() == null ? null : truncate(invoice.invoiceNumber().trim(), 100);
+        return new InvoiceRequest(claim.getId(), number, invoice.issueDate(), claim.getCurrency(), total, items);
+    }
+
+    private static String truncate(String value, int max) {
+        return value.length() <= max ? value : value.substring(0, max);
     }
 
     @Override

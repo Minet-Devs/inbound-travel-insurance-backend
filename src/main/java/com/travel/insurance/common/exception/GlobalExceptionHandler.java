@@ -74,6 +74,13 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_GATEWAY, "eKYC service error: " + ex.getMessage(), request);
     }
 
+    /** A Minet claim or pre-authorization could not be matched here (passport, provider, benefit). */
+    @ExceptionHandler(com.travel.insurance.minet.MinetMatchException.class)
+    public ResponseEntity<ApiError> handleMinetMatch(
+            com.travel.insurance.minet.MinetMatchException ex, HttpServletRequest request) {
+        return build(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), request);
+    }
+
     @ExceptionHandler(com.travel.insurance.minet.MinetClientException.class)
     public ResponseEntity<ApiError> handleMinetClient(
             com.travel.insurance.minet.MinetClientException ex, HttpServletRequest request) {

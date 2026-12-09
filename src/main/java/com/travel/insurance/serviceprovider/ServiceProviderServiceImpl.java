@@ -174,4 +174,15 @@ public class ServiceProviderServiceImpl implements ServiceProviderService {
         double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
         return EARTH_RADIUS_KM * c;
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ServiceProviderResponse> findByMinetServiceProviderId(String minetServiceProviderId) {
+        if (minetServiceProviderId == null || minetServiceProviderId.isBlank()) {
+            return List.of();
+        }
+        return serviceProviderRepository.findByMinetServiceProviderId(minetServiceProviderId.trim()).stream()
+                .map(serviceProviderMapper::toResponse)
+                .toList();
+    }
 }

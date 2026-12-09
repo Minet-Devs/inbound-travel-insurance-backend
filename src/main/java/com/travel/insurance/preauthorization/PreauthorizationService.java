@@ -1,6 +1,9 @@
 package com.travel.insurance.preauthorization;
 
 import com.travel.insurance.preauthorization.dto.CountryPreauthorizationTotal;
+import java.time.Instant;
+import java.math.BigDecimal;
+import com.travel.insurance.common.domain.MinetImportResult;
 import com.travel.insurance.preauthorization.dto.InsurerPreauthorizationDistribution;
 import com.travel.insurance.preauthorization.dto.OfflineApproval;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDashboardSummary;
@@ -102,4 +105,21 @@ public interface PreauthorizationService {
      * into is moved, so the pre-auth stays visible to (and reported under) the claim's provider.
      */
     void reassignServiceProvider(UUID id, UUID serviceProviderId);
+
+    /** Creates a pre-authorization made in Minet; a re-send of one already imported returns its id unchanged. */
+    MinetImportResult importFromMinet(MinetPreauthImport source);
+
+    /**
+     * Applies a status change sent by Minet. Ignores an event already applied ({@code eventId}) or older than
+     * the last one applied ({@code changedAt}).
+     *
+     * @return false when the event was ignored
+     */
+    boolean applyMinetStatusUpdate(UUID id, String eventId, String status, BigDecimal approvedAmount,
+                                   Instant changedAt, List<String> comments);
+
+    boolean exists(UUID id);
+
+    /** True when the pre-authorization was imported from Minet (Minet decides it and makes its claim). */
+    boolean isFromMinet(UUID id);
 }

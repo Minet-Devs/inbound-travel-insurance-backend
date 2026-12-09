@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -112,5 +113,13 @@ public class Icd11CodeServiceImpl implements Icd11CodeService {
     public Icd11Code getEntityById(UUID id) {
         return icd11CodeRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Icd11Code", id));
+    }
+
+    @Override
+    public Optional<UUID> findIdByCode(String code) {
+        if (code == null || code.isBlank()) {
+            return Optional.empty();
+        }
+        return icd11CodeRepository.findByCode(code.trim()).map(Icd11Code::getId);
     }
 }
