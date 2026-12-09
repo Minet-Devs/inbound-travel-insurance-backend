@@ -139,6 +139,7 @@ public class VisitorServiceImpl implements VisitorService {
                 visitor.setInsurerId(policy.getInsurerId());
                 visitor.setPassportNumberHash(hashes[i]);
                 visitor.setEmailHash(blindIndexService.hmac(request.email()));
+                visitor.setActivationEmailSentAt(Instant.now()); // bulk rows never get an activation email
                 toSave.add(visitor);
                 saveIndexes.add(i);
                 insurerNames.add(visitor.getVisitorStatus() == VisitorStatus.ACTIVE ? insurer.getName() : null);
@@ -193,6 +194,11 @@ public class VisitorServiceImpl implements VisitorService {
         visitor.setInsurerId(policy.getInsurerId());
         visitor.setPassportNumberHash(passportNumberHash);
         visitor.setEmailHash(blindIndexService.hmac(request.email()));
+        if (bulk) {
+            // Bulk rows never get an activation email: stamping this suppresses the benefit-assigned
+            // listener and the resend job, both of which only act on visitors with a null timestamp.
+            visitor.setActivationEmailSentAt(Instant.now());
+        }
         if (visitor.getVisitorStatus() == VisitorStatus.ACTIVE) {
             visitor.setCertificateSerialNumber(certificateSerialNumberGenerator.next(insurer.getName()));
         }

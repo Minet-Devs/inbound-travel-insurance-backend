@@ -2138,12 +2138,16 @@ Full design and trade-offs: `visitors-bulk-upload-api-design.md`.
   instead of spending a 30 s connection timeout per remaining row. Rows already created are still finished
   (benefits, tokens, Minet); ordinary row errors (validation, duplicate passport) never abort. Resubmitting is
   safe. The submitter's `Authentication` is restored on the worker so audit columns match.
+- **No activation email:** bulk-created visitors never receive the activation email. Both bulk create paths
+  stamp `Visitor.activationEmailSentAt` at insert, so the `onVisitorBenefitAssigned` listener and
+  `ActivationEmailResendJob` (which only act on ACTIVE visitors with a null timestamp) skip them. A later
+  `SUSPENDED` → `ACTIVE` transition or the manual by-passport resend still sends it.
 - **Deferred side effects (still per 100 rows, independent of the progress flush):** `createForBulk` publishes `VisitorCreatedEvent` with `bulk = true`, which
   `VisitorCreatedListener` (benefits), `PolicyConsumptionListener` (insurer token), `MinetVisitorSyncListener`
   and the activation-email `onVisitorCreated` all ignore. The runner does that work in batches instead: after
   every 100 rows `VisitorBenefitService.provisionCatalogBenefits` (catalog loaded once, the chunk's visitors
   loaded with one `VisitorService.getEntitiesByIds` query, one `saveAll`,
-  `VisitorBenefitAssignedEvent` per visitor, which triggers the activation email) and
+  `VisitorBenefitAssignedEvent` per visitor) and
   `InsurerService.consumePolicyTokens` (one clamped decrement per insurer, organization token synced once);
   after the job is `COMPLETED`, `MinetVisitorSyncService.syncVisitors` sends the created visitors to Minet
   (one access token per 100; visitors loaded with one query, sent over `app.minet.sync-concurrency` (default 4)
