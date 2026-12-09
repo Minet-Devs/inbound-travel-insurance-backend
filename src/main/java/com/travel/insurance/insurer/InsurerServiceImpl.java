@@ -98,6 +98,19 @@ public class InsurerServiceImpl implements InsurerService {
     }
 
     @Override
+    public void consumePolicyTokens(UUID insurerId, int count) {
+        if (count <= 0) {
+            return;
+        }
+        Insurer insurer = getEntity(insurerId);
+        insurerRepository.consumePolicyTokens(insurerId, count);
+        if (insurer.getOrganizationId() != null) {
+            long newToken = insurerRepository.findPolicyTokenById(insurerId).orElse(0L);
+            organizationService.syncPolicyToken(insurer.getOrganizationId(), newToken);
+        }
+    }
+
+    @Override
     public void delete(UUID id) {
         insurerRepository.delete(getEntity(id));
     }

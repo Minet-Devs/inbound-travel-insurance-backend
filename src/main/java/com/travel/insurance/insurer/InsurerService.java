@@ -29,6 +29,12 @@ public interface InsurerService {
 
     boolean exists(UUID id);
 
+    /**
+     * Takes {@code count} policies off the insurer's quota in one statement (never below zero) and mirrors
+     * the new token onto the insurer's organization. Batched equivalent of the per-visitor consumption.
+     */
+    void consumePolicyTokens(UUID insurerId, int count);
+
     Map<UUID, String> namesByIds(Collection<UUID> insurerIds);
 
     Optional<UUID> findIdByOrganizationId(UUID organizationId);

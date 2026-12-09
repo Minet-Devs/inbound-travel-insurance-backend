@@ -27,6 +27,9 @@ public class MinetVisitorSyncListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onVisitorCreated(VisitorCreatedEvent event) {
+        if (event.bulk()) {
+            return; // the bulk job syncs created visitors to Minet in batches when it finishes
+        }
         try {
             Visitor visitor = visitorService.getEntityById(event.visitorId());
             if (visitor.getCertificateSerialNumber() == null) {

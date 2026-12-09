@@ -80,6 +80,15 @@ public class VisitorServiceImpl implements VisitorService {
 
     @Override
     public VisitorResponse create(VisitorRequest request) {
+        return doCreate(request, false);
+    }
+
+    @Override
+    public VisitorResponse createForBulk(VisitorRequest request) {
+        return doCreate(request, true);
+    }
+
+    private VisitorResponse doCreate(VisitorRequest request, boolean bulk) {
         Policy policy = policyService.getEntityById(request.policyId());
         validateCoverPeriod(request);
         validateNationalityNotExempt(request);
@@ -97,7 +106,7 @@ public class VisitorServiceImpl implements VisitorService {
             visitor.setCertificateSerialNumber(certificateSerialNumberGenerator.next(insurer.getName()));
         }
         visitor = visitorRepository.save(visitor);
-        eventPublisher.publishEvent(new VisitorCreatedEvent(visitor.getId(), visitor.getPolicyId()));
+        eventPublisher.publishEvent(new VisitorCreatedEvent(visitor.getId(), visitor.getPolicyId(), bulk));
         return visitorMapper.toResponse(visitor);
     }
 

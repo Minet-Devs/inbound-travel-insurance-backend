@@ -16,6 +16,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -70,6 +71,13 @@ class PolicyConsumptionListenerTest {
 
         verify(insurerRepository, times(1)).consumeOnePolicyToken(insurerId);
         verify(insurerRepository, never()).save(any(Insurer.class));
+    }
+
+    @Test
+    void onVisitorCreatedIgnoresBulkCreatedVisitors() {
+        listener.onVisitorCreated(new VisitorCreatedEvent(visitorId, policyId, true));
+
+        verifyNoInteractions(policyRepository, insurerRepository, organizationService);
     }
 
     @Test
