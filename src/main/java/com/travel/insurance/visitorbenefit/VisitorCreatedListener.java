@@ -26,6 +26,9 @@ public class VisitorCreatedListener {
     @EventListener
     @Transactional
     public void onVisitorCreated(VisitorCreatedEvent event) {
+        if (event.bulk()) {
+            return; // the bulk job provisions benefits in batches via VisitorBenefitService
+        }
         Visitor visitor = visitorService.getEntityById(event.visitorId());
         for (BenefitResponse benefit : benefitService.listAll()) {
             if (visitorBenefitRepository.existsByVisitorIdAndBenefitId(

@@ -157,6 +157,20 @@ class VisitorServiceImplTest {
     }
 
     @Test
+    void createPublishesANonBulkEventAndCreateForBulkPublishesABulkEvent() {
+        when(policyService.getEntityById(policyId)).thenReturn(samplePolicy());
+        when(visitorRepository.existsByPassportNumberHash(any())).thenReturn(false);
+        when(visitorRepository.save(any(Visitor.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        visitorService.create(request);
+        visitorService.createForBulk(request);
+
+        ArgumentCaptor<VisitorCreatedEvent> captor = ArgumentCaptor.forClass(VisitorCreatedEvent.class);
+        verify(eventPublisher, org.mockito.Mockito.times(2)).publishEvent(captor.capture());
+        assertThat(captor.getAllValues()).extracting(VisitorCreatedEvent::bulk).containsExactly(false, true);
+    }
+
+    @Test
     void createSetsEmailHashForEmailLookup() {
         when(policyService.getEntityById(policyId)).thenReturn(samplePolicy());
         when(visitorRepository.existsByPassportNumberHash(hashOf("P1234567"))).thenReturn(false);

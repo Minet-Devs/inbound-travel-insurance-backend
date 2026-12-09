@@ -497,6 +497,13 @@ class VisitorActivatedNotificationListenerTest {
     }
 
     @Test
+    void doesNotSendCertificateForBulkCreatedVisitors() {
+        listener.onVisitorCreated(new VisitorCreatedEvent(visitorId, policyId, true));
+
+        verifyNoInteractions(visitorService, policyService, visitorBenefitService, insurerService, renderer, emailService);
+    }
+
+    @Test
     void doesNotSendCertificateWhenCreatedVisitorNotActive() {
         Visitor pending = sampleVisitor();
         pending.setVisitorStatus(VisitorStatus.PENDING);

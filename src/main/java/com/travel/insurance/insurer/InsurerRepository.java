@@ -26,6 +26,15 @@ public interface InsurerRepository extends JpaRepository<Insurer, UUID> {
     int consumeOnePolicyToken(@Param("id") UUID id);
 
     /**
+     * Atomically takes {@code count} policies off the quota, clamping at zero (the bulk job consumes in
+     * batches, so the quota may already have been emptied by then).
+     */
+    @Modifying
+    @Query("update Insurer i set i.policyToken = case when i.policyToken > :count then i.policyToken - :count "
+            + "else 0 end, i.updatedDate = instant where i.id = :id and i.policyToken > 0")
+    int consumePolicyTokens(@Param("id") UUID id, @Param("count") long count);
+
+    /**
      * Atomically gives one policy back to the insurer's quota (a null quota is initialized to 1),
      * for the same lost-update reasons as {@link #consumeOnePolicyToken}.
      *

@@ -31,6 +31,13 @@ public interface VisitorService {
      */
     VisitorResponse createPendingForPublicPurchase(VisitorRequest request, PublicPurchaseDetails details);
 
+    /**
+     * Same as {@link #create} but publishes a {@code VisitorCreatedEvent} flagged {@code bulk}, so the
+     * per-visitor side effects (benefits, policy token, Minet sync, activation email) are skipped and
+     * left to the bulk job to perform in batches.
+     */
+    VisitorResponse createForBulk(VisitorRequest request);
+
     /** Records where the public-purchase uploads (face photo, passport bio page) were stored. */
     void attachPublicPurchaseFiles(UUID id, String facePhotoUrl, String passportBioPageUrl);
 

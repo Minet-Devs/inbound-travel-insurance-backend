@@ -52,6 +52,13 @@ class MinetVisitorSyncListenerTest {
     }
 
     @Test
+    void ignoresBulkCreatedVisitors() {
+        listener.onVisitorCreated(new VisitorCreatedEvent(visitorId, UUID.randomUUID(), true));
+
+        org.mockito.Mockito.verifyNoInteractions(visitorService, minetClient);
+    }
+
+    @Test
     void sendsMappedVisitorToMinet() {
         when(visitorService.getEntityById(visitorId)).thenReturn(visitor("GARIMA THAPLIYAL", "SP003369"));
 

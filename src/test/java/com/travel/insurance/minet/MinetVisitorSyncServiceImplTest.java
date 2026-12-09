@@ -54,6 +54,36 @@ class MinetVisitorSyncServiceImplTest {
     }
 
     @Test
+    void syncVisitorsUsesOneTokenAndSkipsFailuresWithoutStoppingTheBatch() {
+        UUID noSerial = UUID.randomUUID();
+        UUID rejected = UUID.randomUUID();
+        when(minetClient.fetchToken()).thenReturn("tok");
+        when(visitorService.getEntityById(visitorId)).thenReturn(visitor("SP1", false));
+        Visitor withoutSerial = visitor(null, false);
+        when(visitorService.getEntityById(noSerial)).thenReturn(withoutSerial);
+        Visitor rejectedVisitor = visitor("SP2", false);
+        rejectedVisitor.setPassportNumber("REJECTED");
+        when(visitorService.getEntityById(rejected)).thenReturn(rejectedVisitor);
+        doThrow(new MinetClientException("rejected")).when(minetClient)
+                .sendVisitor(MinetVisitorSyncListener.toRequest(rejectedVisitor), "tok");
+
+        int sent = service.syncVisitors(java.util.List.of(noSerial, rejected, visitorId));
+
+        assertThat(sent).isEqualTo(1);
+        verify(minetClient, org.mockito.Mockito.times(1)).fetchToken();
+        verify(visitorService).markSentToMinet(visitorId);
+        verify(visitorService, never()).markSentToMinet(noSerial);
+        verify(visitorService, never()).markSentToMinet(rejected);
+    }
+
+    @Test
+    void syncVisitorsDoesNothingForAnEmptyBatch() {
+        assertThat(service.syncVisitors(java.util.List.of())).isZero();
+
+        verify(minetClient, never()).fetchToken();
+    }
+
+    @Test
     void sendsVisitorThenMarksItSent() {
         when(visitorService.getEntityByPassportNumber("A1234567")).thenReturn(visitor("SP1", false));
 
