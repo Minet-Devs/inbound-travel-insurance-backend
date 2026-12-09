@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Visitor Bulk Upload API</title>
+<style>
+@page{size:A4;margin:18mm}
+body{font-family:-apple-system,Helvetica,Arial,sans-serif;color:#1a2332;font-size:10.5pt;line-height:1.5}
+h1{font-size:24pt;margin:0 0 4pt;color:#0b3d6e}
+h2{font-size:15pt;color:#0b3d6e;border-bottom:2px solid #0b3d6e;padding-bottom:3pt;margin-top:22pt;page-break-after:avoid}
+h3{font-size:11.5pt;margin:14pt 0 4pt}
+.sub{color:#5a6678;margin-bottom:14pt}
+code,pre{font-family:Menlo,Consolas,monospace;font-size:9pt}
+pre{background:#f3f5f8;border:1px solid #dde2ea;border-radius:4px;padding:8pt;white-space:pre-wrap;page-break-inside:avoid}
+table{border-collapse:collapse;width:100%;margin:6pt 0;page-break-inside:avoid}
+th,td{border:1px solid #dde2ea;padding:4pt 6pt;text-align:left;vertical-align:top;font-size:9.5pt}
+th{background:#eaf0f7}
+.m{display:inline-block;padding:1pt 7pt;border-radius:3px;color:#fff;font-weight:700;font-size:9pt;margin-right:6pt}
+.post{background:#1b7f4c}.get{background:#1f6fb5}.patch{background:#b8741a}
+.ep{font-family:Menlo,monospace;font-size:10pt;font-weight:600}
+.note{background:#fff7e6;border-left:4px solid #e0a030;padding:6pt 9pt;margin:8pt 0;page-break-inside:avoid}
+.flow{display:flex;gap:8pt;margin:10pt 0}
+.step{flex:1;border:1px solid #0b3d6e;border-radius:6px;padding:8pt;text-align:center;font-size:9.5pt}
+.step b{display:block;color:#0b3d6e;font-size:11pt}
+.arrow{align-self:center;color:#0b3d6e;font-weight:700}
+</style></head><body>
+
+<h1>Visitor Bulk Upload API</h1>
+<div class="sub">Inbound Travel Health Insurance &middot; Create thousands of visitors in one asynchronous job</div>
+
+<p><b>Base URL:</b> <code>https://api.inboundtravelhealthinsurance.ke</code><br>
+All requests and responses use JSON (<code>Content-Type: application/json</code>).</p>
+
+<h2>The journey</h2>
+<div class="flow">
+<div class="step"><b>1. Authenticate</b>POST /api/v1/auth/login</div><div class="arrow">&rarr;</div>
+<div class="step"><b>2. Submit visitors</b>POST /api/v1/visitors/bulk</div><div class="arrow">&rarr;</div>
+<div class="step"><b>3. Poll the job</b>GET /api/v1/visitors/bulk/jobs/{id}</div><div class="arrow">&rarr;</div>
+<div class="step"><b>4. Read errors</b>GET .../jobs/{id}/errors</div>
+</div>
+<p>Submitting returns immediately with a <code>jobId</code>; the visitors are created in the background, so the request never times out
+on large files (designed for ~50,000 visitors per upload). Each visitor goes through exactly the same validation and processing as the
+single <code>POST /api/v1/visitors</code> call. Rows that fail are reported individually and <b>never block the valid rows</b>
+(partial success).</p>
+<div class="note">Your user must have the <code>ADMIN</code> or <code>CONTACT_CENTER</code> role. Other roles receive <code>403</code>.</div>
+
+<h2>1. Authentication</h2>
+<p><span class="m post">POST</span><span class="ep">/api/v1/auth/login</span></p>
+<pre>curl -X POST https://api.inboundtravelhealthinsurance.ke/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"user@example.com","password":"********"}'</pre>
+<p>Returns <code>accessToken</code>, <code>refreshToken</code>, <code>tokenType</code> and <code>expiresInSeconds</code>. Send
+<code>Authorization: Bearer &lt;accessToken&gt;</code> on every call below. Refresh with <code>POST /api/v1/auth/refresh</code>
+(body <code>{"refreshToken":"..."}</code>). Wrong credentials or an expired token return <code>401</code>.</p>
+
+<h2>2. Submit visitors</h2>
+<p><span class="m post">POST</span><span class="ep">/api/v1/visitors/bulk</span></p>
+<p>Body: a JSON <b>array</b> of visitor objects, the same shape as the single-create API. Up to <b>100,000</b> visitors per request.</p>
+<h3>Visitor object</h3>
+<table><tr><th>Field</th><th>Type</th><th>Required</th><th>Description</th></tr>
+<tr><td>policyId</td><td>UUID</td><td>yes</td><td>Policy the visitor is covered under</td></tr>
+<tr><td>fullName</td><td>string</td><td>yes</td><td></td></tr>
+<tr><td>passportNumber</td><td>string</td><td>yes</td><td>Must be unique; an existing passport fails that row</td></tr>
+<tr><td>dateOfBirth</td><td>date</td><td>yes</td><td>ISO <code>yyyy-MM-dd</code>, in the past</td></tr>
+<tr><td>gender</td><td>enum</td><td>yes</td><td><code>MALE</code>, <code>FEMALE</code>, <code>OTHER</code></td></tr>
+<tr><td>nationality</td><td>string</td><td>yes</td><td>ISO 3166-1 alpha-3 (e.g. <code>GBR</code>). Kenya and EAC partner states (KEN, UGA, TZA, RWA, BDI, SSD, COD) are exempt and rejected</td></tr>
+<tr><td>address</td><td>string</td><td>yes</td><td></td></tr>
+<tr><td>email</td><td>string</td><td>yes</td><td>Valid email address</td></tr>
+<tr><td>phoneNumber</td><td>string</td><td>yes</td><td></td></tr>
+<tr><td>dateIn / dateOut</td><td>date</td><td>yes</td><td>Cover period; <code>dateOut</code> not before <code>dateIn</code>, 1 to 365 days inclusive</td></tr>
+<tr><td>maritalStatus</td><td>enum</td><td>yes</td><td><code>SINGLE</code>, <code>MARRIED</code>, <code>DIVORCED</code>, <code>WIDOWED</code></td></tr>
+<tr><td>reasonForTravel</td><td>string</td><td>yes</td><td></td></tr>
+<tr><td>facePhotoUrl</td><td>string</td><td>yes</td><td>URL of the face photo</td></tr>
+<tr><td>underlyingConditions, nextOfKinName, nextOfKinPhone, paymentReference, etaReference, portOfEntry</td><td>string</td><td>no</td><td></td></tr>
+<tr><td>premiumAmountPaid</td><td>decimal</td><td>no</td><td>&ge; 0, at most 2 decimal places</td></tr>
+<tr><td>entryTimestamp / exitTimestamp</td><td>ISO instant</td><td>no</td><td></td></tr></table>
+<pre>curl -X POST https://api.inboundtravelhealthinsurance.ke/api/v1/visitors/bulk \
+  -H "Authorization: Bearer &lt;accessToken&gt;" \
+  -H "Content-Type: application/json" \
+  -d '[
+    {
+      "policyId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+      "fullName": "Jane Traveler",
+      "passportNumber": "P1234567",
+      "dateOfBirth": "1990-05-12",
+      "gender": "FEMALE",
+      "nationality": "GBR",
+      "address": "12 Example Street, London",
+      "email": "jane.traveler@example.com",
+      "phoneNumber": "+447700900000",
+      "dateIn": "2026-12-20",
+      "dateOut": "2027-01-05",
+      "maritalStatus": "SINGLE",
+      "reasonForTravel": "Tourism",
+      "facePhotoUrl": "https://example.com/photos/jane.jpg"
+    }
+  ]'</pre>
+<h3>Response <code>202 Accepted</code></h3>
+<pre>{
+  "id": "6f1c2a9e-0a41-4c52-9d0e-5b7d1d3a8e10",
+  "status": "QUEUED",
+  "totalRows": 1,
+  "processedRows": 0,
+  "createdRows": 0,
+  "failedRows": 0,
+  "createdDate": "2026-12-09T05:30:00Z",
+  "startedAt": null,
+  "finishedAt": null,
+  "failureReason": null
+}</pre>
+<p>Keep the <code>id</code>. The array is not rejected for individual bad rows: each row is validated in the background and any problems
+appear in the job's error list (step 4).</p>
+
+<h2>3. Check job progress</h2>
+<p><span class="m get">GET</span><span class="ep">/api/v1/visitors/bulk/jobs/{jobId}</span></p>
+<pre>curl https://api.inboundtravelhealthinsurance.ke/api/v1/visitors/bulk/jobs/6f1c2a9e-0a41-4c52-9d0e-5b7d1d3a8e10 \
+  -H "Authorization: Bearer &lt;accessToken&gt;"</pre>
+<h3>Response <code>200</code></h3>
+<pre>{
+  "id": "6f1c2a9e-0a41-4c52-9d0e-5b7d1d3a8e10",
+  "status": "RUNNING",
+  "totalRows": 50000,
+  "processedRows": 12300,
+  "createdRows": 12150,
+  "failedRows": 150,
+  "createdDate": "2026-12-09T05:30:00Z",
+  "startedAt": "2026-12-09T05:30:01Z",
+  "finishedAt": null,
+  "failureReason": null
+}</pre>
+<table><tr><th>status</th><th>Meaning</th></tr>
+<tr><td>QUEUED</td><td>Accepted, waiting for the worker</td></tr>
+<tr><td>RUNNING</td><td>Being processed; counters update about every 100 rows</td></tr>
+<tr><td>COMPLETED</td><td>Every row was attempted. Check <code>failedRows</code> for rows that need fixing</td></tr>
+<tr><td>FAILED</td><td>The job itself did not finish (e.g. a service restart); see <code>failureReason</code>. Visitors already created stay created</td></tr></table>
+<p>Poll every few seconds until <code>status</code> is <code>COMPLETED</code> or <code>FAILED</code>. A job is visible only to the user who
+submitted it (and administrators); any other job id returns <code>404</code>.</p>
+
+<h2>4. Read row errors</h2>
+<p><span class="m get">GET</span><span class="ep">/api/v1/visitors/bulk/jobs/{jobId}/errors</span></p>
+<table><tr><th>Param</th><th>Required</th><th>Description</th></tr>
+<tr><td>page</td><td>no</td><td>Zero-based page number (default 0)</td></tr>
+<tr><td>size</td><td>no</td><td>Page size (default 100)</td></tr></table>
+<h3>Response <code>200</code></h3>
+<pre>{
+  "content": [
+    { "rowNumber": 7,  "passportNumber": "P7654321",
+      "message": "Visitor already exists with passport number: P7654321" },
+    { "rowNumber": 42, "passportNumber": "P1111111",
+      "message": "Validation failed: email: must be a well-formed email address" }
+  ],
+  "totalElements": 150, "totalPages": 2, "number": 0, "size": 100
+}</pre>
+<p><code>rowNumber</code> is the 1-based position of the visitor in the array you submitted. Only failed rows are listed.</p>
+<h3>Common row failures</h3>
+<table><tr><th>Message contains</th><th>Fix</th></tr>
+<tr><td>Validation failed: &hellip;</td><td>A required field is missing or malformed</td></tr>
+<tr><td>Visitor already exists with passport number</td><td>That passport is already registered (also happens for a repeated passport in the same upload)</td></tr>
+<tr><td>Travel period of N day(s) is not valid</td><td>Cover must be 1 to 365 days; <code>dateOut</code> not before <code>dateIn</code></td></tr>
+<tr><td>exempt from purchasing the inbound policy</td><td>Kenyan / EAC nationals are not eligible</td></tr>
+<tr><td>has no available policies left</td><td>The insurer's policy quota is exhausted; remaining rows fail</td></tr></table>
+
+<h2>Errors</h2>
+<table><tr><th>Status</th><th>Meaning</th></tr>
+<tr><td>400</td><td>Empty array, more than 100,000 visitors, or malformed JSON</td></tr>
+<tr><td>401</td><td>Missing, invalid or expired token</td></tr>
+<tr><td>403</td><td>Your role may not use this API</td></tr>
+<tr><td>404</td><td>Job not found (or not yours)</td></tr>
+<tr><td>409</td><td>Another bulk upload is in progress and the waiting queue is full. Retry shortly</td></tr></table>
+<p>Error bodies look like <code>{"timestamp":"...","status":400,"error":"Bad Request","message":"...","path":"...","details":[]}</code>.</p>
+
+<h2>Tips</h2>
+<div class="note"><b>Resubmitting is safe.</b> Visitors that already exist are reported as duplicate-passport failures and are not created twice,
+so if a job is interrupted you can send the same file again. To fix failed rows, correct them and submit only those as a new job.<br><br>
+<b>Request size.</b> 50,000 visitors is a large JSON body (tens of MB). If your HTTP client or proxy limits request size, split the file
+into several uploads; they are queued and processed one after another.</div>
+
+<h2>End-to-end example</h2>
+<pre>BASE=https://api.inboundtravelhealthinsurance.ke
+
+# 1. Authenticate
+TOKEN=$(curl -s -X POST $BASE/api/v1/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"user@example.com","password":"********"}' | jq -r .accessToken)
+
+# 2. Submit (visitors.json is a JSON array)
+JOB=$(curl -s -X POST $BASE/api/v1/visitors/bulk -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d @visitors.json | jq -r .id)
+
+# 3. Poll until finished
+while :; do
+  S=$(curl -s $BASE/api/v1/visitors/bulk/jobs/$JOB -H "Authorization: Bearer $TOKEN" | jq -r .status)
+  echo $S; [ "$S" = COMPLETED ] || [ "$S" = FAILED ] &amp;&amp; break; sleep 5
+done
+
+# 4. Inspect failures
+curl -s "$BASE/api/v1/visitors/bulk/jobs/$JOB/errors?size=100" -H "Authorization: Bearer $TOKEN"</pre>
+</body></html>
