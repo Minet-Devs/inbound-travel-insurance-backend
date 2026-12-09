@@ -2807,15 +2807,16 @@ this degrades throughput rather than improving it.
 spring:
   datasource:
     hikari:
-      maximum-pool-size: 10       # Good default for a 4-core host with SSD storage
-      minimum-idle: 10            # Keep the pool fixed-size; avoids resize churn
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:100}  # was 10; raised after prod pool exhaustion ("Connection is not available")
+      minimum-idle: ${DB_POOL_MIN_IDLE:10}
       connection-timeout: 30000   # ms
       max-lifetime: 1800000       # 30 min, below typical DB/firewall timeouts
 ```
 
-Revisit `maximum-pool-size` only with load-test evidence, and ensure
-PostgreSQL's `max_connections` comfortably exceeds
-`pool size × application instances`.
+The pool size is overridable per environment via `DB_POOL_MAX_SIZE` / `DB_POOL_MIN_IDLE`.
+A bigger pool only buys headroom: the underlying cause of the production exhaustion was
+connections held during slow SMTP/PDF work. Ensure PostgreSQL's (and pgpool's)
+`max_connections` comfortably exceeds `pool size × application instances`.
 
 ## Database Migrations (Flyway)
 

@@ -10,8 +10,9 @@ spring:
     username: ${DB_USERNAME:travel}
     password: ${DB_PASSWORD:travel}
     hikari:
-      maximum-pool-size: 10
-      minimum-idle: 10
+      # Env-overridable; keep (instances x pool size) under the DB/pgpool connection limit.
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:100}
+      minimum-idle: ${DB_POOL_MIN_IDLE:10}
       connection-timeout: 30000
       max-lifetime: 1800000
       # pgpool in front of the DB drops clients idle for 120s (client_idle_limit); ping idle
