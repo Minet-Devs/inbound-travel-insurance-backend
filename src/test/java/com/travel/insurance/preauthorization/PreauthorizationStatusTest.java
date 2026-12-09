@@ -34,7 +34,6 @@ class PreauthorizationStatusTest {
     void admittedInpatientAcceptsServicesAndDocuments() {
         assertThat(PARTIALLY_APPROVED.acceptsEnhancement(VisitType.INPATIENT)).isTrue();
         assertThat(APPROVED.acceptsEnhancement(VisitType.INPATIENT)).isTrue();
-        assertThat(PARTIALLY_APPROVED.acceptsEnhancement(VisitType.OUTPATIENT)).isFalse();
         assertThat(INCOMPLETE.acceptsEnhancement(VisitType.OUTPATIENT)).isTrue();
         assertThat(DISCHARGE_REQUESTED.acceptsEnhancement(VisitType.INPATIENT)).isFalse();
 
@@ -44,6 +43,18 @@ class PreauthorizationStatusTest {
         assertThat(APPROVED.acceptsDocuments(VisitType.OUTPATIENT)).isFalse();
         assertThat(DISCHARGE_APPROVED.acceptsDocuments(VisitType.INPATIENT)).isFalse();
         assertThat(REJECTED.acceptsDocuments(VisitType.INPATIENT)).isFalse();
+    }
+
+    @Test
+    void approvedOutpatientAcceptsServicesButNotDocuments() {
+        assertThat(APPROVED.acceptsEnhancement(VisitType.OUTPATIENT)).isTrue();
+        assertThat(PARTIALLY_APPROVED.acceptsEnhancement(VisitType.OUTPATIENT)).isTrue();
+        assertThat(APPROVED.acceptsEnhancement(null)).isTrue();
+        assertThat(PENDING.acceptsEnhancement(VisitType.OUTPATIENT)).isFalse();
+        assertThat(REJECTED.acceptsEnhancement(VisitType.OUTPATIENT)).isFalse();
+        assertThat(DISCHARGE_APPROVED.acceptsEnhancement(VisitType.INPATIENT)).isFalse();
+        // documents follow the enhancement, once the request is back to PENDING
+        assertThat(APPROVED.acceptsDocuments(VisitType.OUTPATIENT)).isFalse();
     }
 
     @Test
