@@ -25,6 +25,7 @@ summary and the full requirement-vs-codebase gap analysis.
   - [Claim & Pre-authorization Documents](#claim--pre-authorization-documents)
   - [Messaging (RabbitMQ)](#messaging-rabbitmq)
   - [Notifications (Policy Document Email)](#notifications-policy-document-email)
+  - [Visitor Bulk Upload](#visitor-bulk-upload)
   - [Minet Visitor Sync](#minet-visitor-sync)
   - [OTP (Point-of-Service Verification)](#otp-point-of-service-verification)
   - [Mobile Visitor Login (Email OTP)](#mobile-visitor-login-email-otp)
@@ -85,6 +86,12 @@ com.travel.insurance/
 │   │                                       # (lock NOT held during backoff), retries transient SMTP 4xx
 │   │                                       # (e.g. 432 concurrent limit) up to 3x with backoff; 7-arg send returns delivered?
 │   └── 📁 util/
+│
+├── 📁 visitorbulk/                         # Feature: async bulk visitor upload (see Visitor Bulk Upload)
+│   ├── VisitorBulkUploadController.java    # POST /api/v1/visitors/bulk (202), GET .../jobs/{id}, .../jobs/{id}/errors
+│   ├── VisitorBulkUploadService(Impl).java # records the job, hands rows to the runner; owner/ADMIN access check
+│   ├── VisitorBulkJobRunner.java           # @Async worker: per-row validate + VisitorService.create; restart sweep
+│   ├── VisitorBulkJob.java / VisitorBulkJobError.java, BulkJobStatus.java, repositories, dto/
 │
 ├── 📁 notification/                        # Feature: Visitor-facing notifications
 │   ├── VisitorActivatedNotificationListener.java  # @TransactionalEventListener(AFTER_COMMIT)
@@ -2095,6 +2102,26 @@ and the email goes out without it.
   every reference insurer hardcodes it too).
 - No "document sent" tracking column exists — a resend on re-activation is
   desired behavior, not a defect.
+
+## Visitor Bulk Upload
+
+Full design and trade-offs: `visitors-bulk-upload-api-design.md`.
+
+- **Endpoints** (`ADMIN`, `CONTACT_CENTER`): `POST /api/v1/visitors/bulk` takes a JSON array of
+  `VisitorRequest` and returns `202` with a job (`id`, `status`, counters); `GET /api/v1/visitors/bulk/jobs/{id}`
+  returns progress; `GET /api/v1/visitors/bulk/jobs/{id}/errors` pages per-row failures (`rowNumber`,
+  `passportNumber`, `message`). A job is visible to its submitter and `ADMIN` only (others get 404).
+- **Statuses:** `QUEUED → RUNNING → COMPLETED | FAILED`. `COMPLETED` = every row attempted (see `failedRows`);
+  `FAILED` = the job itself did not finish (crash or restart; `failureReason`).
+- **Processing:** `VisitorBulkJobRunner` runs on the single-thread `bulkUploadExecutor` (queue 5; a full queue
+  gives 409), validates each row with Bean Validation, and calls `VisitorService.create` per row — one
+  transaction each, so every rule and `VisitorCreatedEvent` side effect matches a single create. Partial
+  success: bad rows are recorded, good rows stay. Counters/errors are flushed every 100 rows. The submitter's
+  `Authentication` is restored on the worker so audit columns match.
+- **Limits:** `app.visitor-bulk.max-rows` (default 100000) → 400 above it. Row payloads live in memory, so jobs
+  `QUEUED`/`RUNNING` at startup are marked `FAILED` (single-instance assumption); resubmitting is safe because
+  existing passports are reported as duplicates.
+- **Tables:** `visitor_bulk_jobs`, `visitor_bulk_job_errors` (migration `V202612090815__create_visitor_bulk_jobs.sql`).
 
 ## Minet Visitor Sync
 
