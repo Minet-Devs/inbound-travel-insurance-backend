@@ -184,4 +184,17 @@ class MinetClaimSyncServiceImplTest {
         assertThatThrownBy(() -> service.syncClaim(claimId)).isInstanceOf(MinetClientException.class);
         verify(claimService, never()).markSentToMinet(any());
     }
+
+    @Test
+    void claimCreatedInMinetIsNeverSentBack() {
+        Claim claim = claim();
+        claim.setSource(com.travel.insurance.common.domain.RecordSource.MINET);
+        when(claimService.getEntityById(claimId)).thenReturn(claim);
+
+        assertThatThrownBy(() -> service.syncClaim(claimId))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("created in Minet");
+        verify(minetClient, never()).sendClaim(any());
+        verify(claimService, never()).markSentToMinet(any());
+    }
 }

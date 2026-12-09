@@ -43,4 +43,7 @@ public interface ServiceProviderService {
     Optional<UUID> findIdByOrganizationId(UUID organizationId);
 
     List<ServiceProviderNearbyResponse> findNearby(BigDecimal latitude, BigDecimal longitude, double radiusKm);
+
+    /** Every provider (branch) mapped to this Minet service provider id; empty when none is. */
+    List<ServiceProviderResponse> findByMinetServiceProviderId(String minetServiceProviderId);
 }

@@ -2150,7 +2150,69 @@ Every claim created by converting a pre-authorization is pushed to Minet's inbou
   newlines (latest update wins, no history). All three columns are optional/nullable and also returned on
   `ClaimResponse` (`statusChangedAt`, `statusComments`). Retries/out-of-order: an event whose `eventId` equals the
   claim's `minet_last_event_id`, or whose `changedAt` is older than `status_changed_at`, is ignored; the response is
-  `200 { claimId, applied }` with `applied=false`.
+  `200 { claimId, applied }` with `applied=false`. The status name as Minet sent it is also kept in
+  `claims.minet_status`.
+
+### Claims and pre-authorizations created in Minet (Minet → Inbound)
+
+Minet members on schemes of division `INBOUND` can be seen at facilities through Minet's own provider portal, or
+keyed in by Minet staff. Minet sends those claims and pre-authorizations here, and then sends their status changes.
+Package `minet`: `MinetInboundRecordController` → `MinetInboundRecordService`, which matches the record and calls
+`ClaimService.importFromMinet` / `PreauthorizationService.importFromMinet` (cross-feature calls through services only).
+
+- **Endpoints** (all `ADMIN` via the normal Bearer JWT, `@PreAuthorize`; unknown JSON properties ignored):
+  - `POST /api/v1/webhooks/minet/claims`: a claim checked out (direct claim) or saved (proxy) in Minet.
+  - `POST /api/v1/webhooks/minet/preauths`: a pre-authorization created in Minet.
+  - `POST /api/v1/webhooks/minet/preauth-status`: a status change of a pre-authorization we hold, by
+    `inboundPreauthReference` (our id). Same rules as the claim-status webhook: repeated `eventId` or older
+    `changedAt` → `200 { preauthorizationId, applied: false }`. `approvedAmount` (optional) updates the approved
+    amount and its dollar value.
+- **Answers** for the two imports: `200 { inboundReference, created }`. Minet stores `inboundReference` as the
+  record's inbound claim/preauth reference, so later status changes reach the claim-status / preauth-status webhooks.
+  A re-send of a record already imported (same `minetClaimId` / `minetPreauthId`, unique among non-deleted rows)
+  returns the existing id with `created=false` and changes nothing. `422` (`MinetMatchException`) when the record
+  cannot be matched; the message says why, and Minet retries later. `400` for a malformed body or a `type` other
+  than `DC` / `PROXY`.
+- **Type:** `type` is how Minet captured the record: `DC` (direct claim, captured by the facility in Minet) or
+  `PROXY` (keyed in by Minet staff). Stored as `minet_claim_type` / `minet_preauth_type` (`MinetCaptureType`).
+- **Matching** (`MinetInboundRecordServiceImpl`):
+  - Member → visitor by `member.passportNumber` (blind index), else by `member.membershipNumber` (the visitor
+    sync uses the passport as Minet's member number). No match → `422`, with the passport masked to its last 4
+    characters. Policy and insurer come from the visitor. The policy's status is not
+    re-checked: Minet checked eligibility.
+  - Facility → service provider by `provider.minetServiceProviderId`. When several providers (branches) share the
+    id, the one whose name equals `provider.branchName` (else `provider.name`) is used. Matching ignores case,
+    spaces and punctuation. No match, or a tie → `422`.
+  - Benefit → among the visitor's benefits (`VisitorBenefitService.listAllByVisitor`), the one named `benefitName`
+    (same normalisation). If none matches and the visitor has a single benefit, that one is used; otherwise `422`.
+  - Diagnoses → ICD-11 codes we hold (`Icd11CodeService.findIdByCode`). Codes we do not hold are kept as text:
+    `Diagnoses from Minet: …` is appended to the claim description / pre-auth service description. A pre-auth
+    keeps the first matched code.
+  - `visitType`: `IN…` → `INPATIENT`, `OUT…` → `OUTPATIENT` (case and punctuation ignored), otherwise null.
+- **Claim import:** the claim is created `OPEN` with `source = MINET`, `sent_to_minet = true` and the Minet id, number
+  and type. Each Minet invoice becomes an invoice (`InvoiceService.create`), which recalculates the claimed amount.
+  Line items without a positive amount are dropped; a missing quantity is 1; a missing unit price is amount ÷
+  quantity. An invoice with no positive total is skipped. Without invoices, `claimedAmount` from Minet is kept.
+  Minet's status is applied last (`ClaimStatus.fromMinet`). An unmodelled one gives `SUBMITTED`, since Minet sends
+  claims at check-out. `inboundPreauthReference` links the claim to our pre-authorization (if it exists) and marks
+  it converted.
+- **Pre-auth import:** created with `source = MINET` and round 1 (`PreauthorizationEnhancement`) holding the
+  requested amount and the service lines (same line rules as invoices). Status via `MinetPreauthStatus.fromMinet`:
+  - `Approved` / `AGM_Approved` / `Change_Benefit_Approved` / `Extended` → `APPROVED`
+  - `Partially_Approved` → `PARTIALLY_APPROVED`
+  - `Rejected` / `AGM_Rejected` / `Cancelled` / `Reversed` / `Deleted` → `REJECTED`
+  - `Require_More_Information` / `Pending_Documents_Upload` → `INCOMPLETE`
+  - Minet's waiting statuses (`Pending`, `Pending_Approval`, `Escalated`, …) → `PENDING`
+
+  Statuses that say nothing about the decision (`Attached`, `LetterSent`, `Invoice_Created`, …) leave the status
+  as it is. Minet's own status name is always kept in `minet_status`. A missing treatment date is today.
+- **No loops:** a `MINET` claim is never sent back to Minet (`MinetClaimSyncService.syncClaim` → `409`). A `MINET`
+  pre-authorization cannot be converted to a claim here (`409`), because its claim is made in Minet and imported.
+- **Columns** (`V202612081539__minet_claim_and_preauth_import.sql`):
+  - Both tables: `source` (`INBOUND` default / `MINET`) and `minet_status`.
+  - `claims`: `minet_claim_id`, `minet_claim_number`, `minet_claim_type`.
+  - `preauthorizations`: `minet_preauth_id`, `minet_preauth_number`, `minet_preauth_type`,
+    `minet_last_event_id`, `status_changed_at`, `status_comments`.
 
 ## Cellulant (Tingg) Hosted Checkout
 
