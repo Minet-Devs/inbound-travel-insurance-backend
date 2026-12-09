@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -98,4 +99,17 @@ public interface VisitorRepository extends JpaRepository<Visitor, UUID>, JpaSpec
 
     @Query(value = "select nextval('certificate_serial_seq')", nativeQuery = true)
     long nextCertificateSerialValue();
+
+    /** {@code count} consecutive sequence values in one round trip (order of the result is not guaranteed). */
+    @Query(value = "select nextval('certificate_serial_seq') from generate_series(1, :count)", nativeQuery = true)
+    List<Long> nextCertificateSerialValues(@Param("count") int count);
+
+    /** Which of the given passport hashes already belong to a visitor (one query instead of one per row). */
+    @Query("select v.passportNumberHash from Visitor v where v.passportNumberHash in :hashes")
+    List<String> findExistingPassportNumberHashes(@Param("hashes") Collection<String> hashes);
+
+    /** Marks the visitors as sent to Minet in one statement. */
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true)
+    @Query("update Visitor v set v.sentToMinet = true where v.id in :ids")
+    int markSentToMinet(@Param("ids") Collection<UUID> ids);
 }

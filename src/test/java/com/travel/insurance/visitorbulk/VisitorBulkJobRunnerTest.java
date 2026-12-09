@@ -1,5 +1,6 @@
 package com.travel.insurance.visitorbulk;
 
+import com.travel.insurance.visitor.BulkCreateResult;
 import com.travel.insurance.visitor.Gender;
 import com.travel.insurance.visitor.MaritalStatus;
 import com.travel.insurance.insurer.InsurerService;
@@ -62,6 +63,14 @@ class VisitorBulkJobRunnerTest {
         org.mockito.Mockito.lenient().when(jobRepository.findById(jobId)).thenReturn(Optional.of(job));
         org.mockito.Mockito.lenient().when(visitorService.createForBulk(any()))
                 .thenAnswer(inv -> created(UUID.randomUUID()));
+        batchAnswers(r -> BulkCreateResult.created(created(UUID.randomUUID())));
+    }
+
+    /** Stubs the batch call to answer every row of the chunk with {@code perRow}. */
+    private void batchAnswers(java.util.function.Function<VisitorRequest, BulkCreateResult> perRow) {
+        org.mockito.Mockito.lenient().doAnswer(inv ->
+                ((List<VisitorRequest>) inv.getArgument(0)).stream().map(perRow).toList())
+                .when(visitorService).createBatchForBulk(any());
     }
 
     private VisitorRequest row(String passport) {
@@ -75,7 +84,10 @@ class VisitorBulkJobRunnerTest {
     void createsEveryValidRowAndCompletesTheJob() {
         runner.process(jobId, List.of(row("P1"), row("P2")));
 
-        verify(visitorService, org.mockito.Mockito.times(2)).createForBulk(any(VisitorRequest.class));
+        ArgumentCaptor<List<VisitorRequest>> batch = ArgumentCaptor.forClass(List.class);
+        verify(visitorService).createBatchForBulk(batch.capture());
+        assertThat(batch.getValue()).hasSize(2);
+        verify(visitorService, never()).createForBulk(any());
         assertThat(job.getStatus()).isEqualTo(BulkJobStatus.COMPLETED);
         assertThat(job.getStartedAt()).isNotNull();
         assertThat(job.getFinishedAt()).isNotNull();
@@ -85,8 +97,9 @@ class VisitorBulkJobRunnerTest {
     @Test
     void recordsFailedRowsWithTheirRowNumberAndKeepsGoing() {
         VisitorRequest duplicate = row("P2");
-        org.mockito.Mockito.lenient().doThrow(new IllegalStateException("Visitor already exists with passport number: P2"))
-                .when(visitorService).createForBulk(org.mockito.ArgumentMatchers.argThat(r -> r != null && "P2".equals(r.passportNumber())));
+        batchAnswers(r -> "P2".equals(r.passportNumber())
+                ? BulkCreateResult.failed(new IllegalStateException("Visitor already exists with passport number: P2"))
+                : BulkCreateResult.created(created(UUID.randomUUID())));
 
         runner.process(jobId, List.of(row("P1"), duplicate, row("P3")));
 
@@ -113,6 +126,7 @@ class VisitorBulkJobRunnerTest {
         runner.process(jobId, rows);
 
         verify(visitorService, never()).createForBulk(any());
+        verify(visitorService, never()).createBatchForBulk(any());
         ArgumentCaptor<List<VisitorBulkJobError>> errors = ArgumentCaptor.forClass(List.class);
         verify(errorRepository).saveAll(errors.capture());
         assertThat(errors.getValue()).extracting(VisitorBulkJobError::getRowNumber).containsExactly(1, 2);
@@ -121,18 +135,51 @@ class VisitorBulkJobRunnerTest {
     }
 
     @Test
-    void reportsProgressEveryTenRows() {
+    void flushesProgressOnlyEveryFiveHundredRowsAndAtTheEnd() {
         List<VisitorRequest> rows = new ArrayList<>();
-        for (int i = 0; i < 25; i++) {
+        for (int i = 0; i < 1200; i++) {
             rows.add(row("P" + i));
         }
 
         runner.process(jobId, rows);
 
-        verify(jobRepository).updateProgress(eq(jobId), eq(10), eq(10), eq(0), any());
-        verify(jobRepository).updateProgress(eq(jobId), eq(20), eq(20), eq(0), any());
-        verify(jobRepository).updateProgress(eq(jobId), eq(25), eq(25), eq(0), any());
+        verify(jobRepository).updateProgress(eq(jobId), eq(500), eq(500), eq(0), any());
+        verify(jobRepository).updateProgress(eq(jobId), eq(1000), eq(1000), eq(0), any());
+        verify(jobRepository).updateProgress(eq(jobId), eq(1200), eq(1200), eq(0), any());
         verify(jobRepository, org.mockito.Mockito.times(3)).updateProgress(eq(jobId), anyInt(), anyInt(), anyInt(), any());
+    }
+
+    @Test
+    void createsRowsInOneBatchPerHundredRows() {
+        List<VisitorRequest> rows = new ArrayList<>();
+        for (int i = 0; i < 250; i++) {
+            rows.add(row("P" + i));
+        }
+
+        runner.process(jobId, rows);
+
+        ArgumentCaptor<List<VisitorRequest>> batches = ArgumentCaptor.forClass(List.class);
+        verify(visitorService, org.mockito.Mockito.times(3)).createBatchForBulk(batches.capture());
+        assertThat(batches.getAllValues()).extracting(List::size).containsExactly(100, 100, 50);
+        verify(visitorService, never()).createForBulk(any());
+    }
+
+    @Test
+    void retriesAChunkRowByRowWhenTheWholeBatchFails() {
+        org.mockito.Mockito.doThrow(new IllegalStateException("unique constraint")).when(visitorService).createBatchForBulk(any());
+        org.mockito.Mockito.when(visitorService.createForBulk(any()))
+                .thenAnswer(inv -> created(UUID.randomUUID()))
+                .thenThrow(new IllegalStateException("Visitor already exists with passport number: P2"))
+                .thenAnswer(inv -> created(UUID.randomUUID()));
+
+        runner.process(jobId, List.of(row("P1"), row("P2"), row("P3")));
+
+        verify(visitorService, org.mockito.Mockito.times(3)).createForBulk(any());
+        verify(jobRepository).updateProgress(eq(jobId), eq(3), eq(2), eq(1), any());
+        ArgumentCaptor<List<VisitorBulkJobError>> errors = ArgumentCaptor.forClass(List.class);
+        verify(errorRepository).saveAll(errors.capture());
+        assertThat(errors.getValue()).extracting(VisitorBulkJobError::getRowNumber).containsExactly(2);
+        assertThat(job.getStatus()).isEqualTo(BulkJobStatus.COMPLETED);
     }
 
     @Test
@@ -149,6 +196,7 @@ class VisitorBulkJobRunnerTest {
 
     @Test
     void abortsAfterConsecutiveDatabaseConnectionFailuresInsteadOfGrindingThroughEveryRow() {
+        org.mockito.Mockito.doThrow(new org.springframework.transaction.CannotCreateTransactionException("pool")).when(visitorService).createBatchForBulk(any());
         org.mockito.Mockito.when(visitorService.createForBulk(any()))
                 .thenAnswer(inv -> created(UUID.randomUUID()))
                 .thenAnswer(inv -> created(UUID.randomUUID()))
@@ -181,6 +229,7 @@ class VisitorBulkJobRunnerTest {
     @Test
     void doesNotAbortWhenConnectionFailuresAreInterleavedWithSuccesses() {
         RuntimeException poolTimeout = new org.springframework.transaction.CannotCreateTransactionException("pool");
+        org.mockito.Mockito.doThrow(new IllegalStateException("batch rejected")).when(visitorService).createBatchForBulk(any());
         org.mockito.Mockito.when(visitorService.createForBulk(any())).thenAnswer(new org.mockito.stubbing.Answer<VisitorResponse>() {
             private int calls;
 
@@ -205,8 +254,8 @@ class VisitorBulkJobRunnerTest {
 
     @Test
     void doesNotAbortOnOrdinaryRowFailures() {
-        org.mockito.Mockito.when(visitorService.createForBulk(any()))
-                .thenThrow(new IllegalStateException("Visitor already exists with passport number: X"));
+        batchAnswers(r -> BulkCreateResult.failed(
+                new IllegalStateException("Visitor already exists with passport number: X")));
         List<VisitorRequest> rows = new ArrayList<>();
         for (int i = 0; i < 20; i++) {
             rows.add(row("P" + i));
@@ -215,7 +264,6 @@ class VisitorBulkJobRunnerTest {
         runner.process(jobId, rows);
 
         assertThat(job.getStatus()).isEqualTo(BulkJobStatus.COMPLETED);
-        verify(visitorService, org.mockito.Mockito.times(20)).createForBulk(any());
         verify(jobRepository).updateProgress(eq(jobId), eq(20), eq(0), eq(20), any());
     }
 
@@ -250,11 +298,7 @@ class VisitorBulkJobRunnerTest {
     void defersBenefitsAndTokensPerChunkAndSyncsToMinetAfterTheJobCompletes() {
         UUID insurerA = UUID.randomUUID();
         UUID insurerB = UUID.randomUUID();
-        org.mockito.Mockito.when(visitorService.createForBulk(any()))
-                .thenAnswer(inv -> created(insurerA));
-        org.mockito.Mockito.when(visitorService.createForBulk(
-                org.mockito.ArgumentMatchers.argThat(r -> r != null && "B".equals(r.passportNumber()))))
-                .thenAnswer(inv -> created(insurerB));
+        batchAnswers(r -> BulkCreateResult.created(created("B".equals(r.passportNumber()) ? insurerB : insurerA)));
         List<VisitorRequest> rows = new ArrayList<>();
         for (int i = 0; i < 99; i++) {
             rows.add(row("A" + i));
@@ -277,8 +321,7 @@ class VisitorBulkJobRunnerTest {
 
     @Test
     void doesNotProvisionAnythingForRowsThatFail() {
-        org.mockito.Mockito.when(visitorService.createForBulk(any()))
-                .thenThrow(new IllegalStateException("nope"));
+        batchAnswers(r -> BulkCreateResult.failed(new IllegalStateException("nope")));
 
         runner.process(jobId, List.of(row("P1")));
 
@@ -289,7 +332,6 @@ class VisitorBulkJobRunnerTest {
 
     @Test
     void aFailedDeferredStepDoesNotStopTheJobButIsReported() {
-        org.mockito.Mockito.when(visitorService.createForBulk(any())).thenAnswer(inv -> created(UUID.randomUUID()));
         doThrow(new IllegalStateException("db down")).when(visitorBenefitService).provisionCatalogBenefits(any());
 
         runner.process(jobId, List.of(row("P1")));
@@ -301,7 +343,6 @@ class VisitorBulkJobRunnerTest {
 
     @Test
     void aMinetFailureDoesNotFailTheJob() {
-        org.mockito.Mockito.when(visitorService.createForBulk(any())).thenAnswer(inv -> created(UUID.randomUUID()));
         doThrow(new IllegalStateException("minet down")).when(minetVisitorSyncService).syncVisitors(any());
 
         runner.process(jobId, List.of(row("P1")));

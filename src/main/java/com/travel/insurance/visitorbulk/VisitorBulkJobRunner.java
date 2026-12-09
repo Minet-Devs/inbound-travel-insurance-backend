@@ -3,6 +3,7 @@ package com.travel.insurance.visitorbulk;
 import com.travel.insurance.config.AsyncConfig;
 import com.travel.insurance.insurer.InsurerService;
 import com.travel.insurance.minet.MinetVisitorSyncService;
+import com.travel.insurance.visitor.BulkCreateResult;
 import com.travel.insurance.visitor.VisitorService;
 import com.travel.insurance.visitor.dto.VisitorRequest;
 import com.travel.insurance.visitor.dto.VisitorResponse;
@@ -31,16 +32,18 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Deliberately not transactional: every row goes through {@link VisitorService#createForBulk}, which runs in
- * its own transaction, so one bad row never rolls back the valid ones. The per-visitor side effects of a
+ * Deliberately not transactional: rows are created a chunk of {@link #PROGRESS_INTERVAL} at a time through
+ * {@link VisitorService#createBatchForBulk} (one transaction, batched inserts, per-row results, so one bad row
+ * never rolls back the valid ones). If the database rejects a whole chunk it is retried row by row through
+ * {@link VisitorService#createForBulk}, each in its own transaction. The per-visitor side effects of a
  * single create (benefit provisioning, policy-token consumption, Minet sync, activation email) are skipped
  * for bulk rows and done in batches instead: benefits and tokens after every {@link #PROGRESS_INTERVAL}
  * rows, Minet once the job is marked COMPLETED. The insurer quota is therefore enforced per row against a
  * token that is at most one chunk stale, so a nearly exhausted insurer can overshoot by up to
  * {@code PROGRESS_INTERVAL - 1} visitors (the token is clamped at zero).
  * <p>
- * Progress counters and row errors are flushed every {@link #PROGRESS_FLUSH_ROWS} rows or
- * {@link #PROGRESS_FLUSH_MILLIS} ms, whichever comes first, so a slow or starved job is never silent. If
+ * Progress counters and row errors are flushed at a chunk boundary once {@link #PROGRESS_FLUSH_ROWS} rows or
+ * {@link #PROGRESS_FLUSH_MILLIS} ms have passed since the last flush (and always at the end), so a slow or starved job is never silent. If
  * {@link #MAX_CONSECUTIVE_INFRA_FAILURES} rows in a row fail because the database is unreachable (for example
  * the connection pool is exhausted), the job aborts as FAILED instead of burning a connection timeout per
  * remaining row; rows already created are finished (benefits, tokens, Minet) first.
@@ -50,8 +53,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class VisitorBulkJobRunner {
 
+    /** Rows created per transaction (one JDBC batch), and per benefits/token/Minet slice. */
     static final int PROGRESS_INTERVAL = 100;
-    static final int PROGRESS_FLUSH_ROWS = 10;
+    static final int PROGRESS_FLUSH_ROWS = 500;
     static final long PROGRESS_FLUSH_MILLIS = 2000;
     static final int MAX_CONSECUTIVE_INFRA_FAILURES = 5;
 
@@ -89,48 +93,35 @@ public class VisitorBulkJobRunner {
         job.setStartedAt(Instant.now());
         jobRepository.save(job);
 
-        int created = 0;
-        int failed = 0;
-        int consecutiveInfraFailures = 0;
-        boolean aborted = false;
+        Progress p = new Progress();
         boolean deferredFailed = false;
         long lastFlushNanos = System.nanoTime();
-        List<VisitorBulkJobError> pendingErrors = new ArrayList<>();
-        List<VisitorResponse> chunkCreated = new ArrayList<>();
+        int lastFlushedRows = 0;
         List<UUID> allCreatedIds = new ArrayList<>();
-        int processed = 0;
-        for (int i = 0; i < rows.size(); i++) {
-            VisitorRequest row = rows.get(i);
-            RuntimeException[] thrown = new RuntimeException[1];
-            String problem = createRow(row, chunkCreated, thrown);
-            if (problem == null) {
-                created++;
-                consecutiveInfraFailures = 0;
-            } else {
-                failed++;
-                pendingErrors.add(error(jobId, i + 1, row, problem));
-                consecutiveInfraFailures = isInfrastructureFailure(thrown[0]) ? consecutiveInfraFailures + 1 : 0;
-            }
-            processed = i + 1;
-            aborted = consecutiveInfraFailures >= MAX_CONSECUTIVE_INFRA_FAILURES;
-            boolean chunkBoundary = processed % PROGRESS_INTERVAL == 0 || processed == rows.size() || aborted;
-            boolean flush = chunkBoundary || processed % PROGRESS_FLUSH_ROWS == 0
+        for (int from = 0; from < rows.size() && !p.aborted(); from += PROGRESS_INTERVAL) {
+            int to = Math.min(from + PROGRESS_INTERVAL, rows.size());
+            List<VisitorResponse> chunkCreated = new ArrayList<>();
+            processChunk(jobId, rows, from, to, p, chunkCreated);
+            deferredFailed |= !completeChunk(chunkCreated);
+            chunkCreated.forEach(v -> allCreatedIds.add(v.id()));
+
+            boolean finished = to == rows.size() || p.aborted();
+            boolean due = p.processed - lastFlushedRows >= PROGRESS_FLUSH_ROWS
                     || (System.nanoTime() - lastFlushNanos) / 1_000_000 >= PROGRESS_FLUSH_MILLIS;
-            if (flush) {
-                errorRepository.saveAll(pendingErrors);
-                pendingErrors = new ArrayList<>();
-                if (chunkBoundary) {
-                    deferredFailed |= !completeChunk(chunkCreated);
-                    chunkCreated.forEach(v -> allCreatedIds.add(v.id()));
-                    chunkCreated = new ArrayList<>();
+            if (finished || due) {
+                if (!p.pendingErrors.isEmpty()) {
+                    errorRepository.saveAll(p.pendingErrors);
+                    p.pendingErrors = new ArrayList<>();
                 }
-                jobRepository.updateProgress(jobId, processed, created, failed, Instant.now());
+                jobRepository.updateProgress(jobId, p.processed, p.created, p.failed, Instant.now());
                 lastFlushNanos = System.nanoTime();
-            }
-            if (aborted) {
-                break;
+                lastFlushedRows = p.processed;
             }
         }
+        boolean aborted = p.aborted();
+        int processed = p.processed;
+        int created = p.created;
+        int failed = p.failed;
 
         job = jobRepository.findById(jobId).orElseThrow();
         job.setFinishedAt(Instant.now());
@@ -197,11 +188,70 @@ public class VisitorBulkJobRunner {
     }
 
     /**
-     * @param created receives the response of the visitor when the row is created
-     * @param thrown  receives the exception when creating the visitor throws
-     * @return {@code null} on success, otherwise the reason the row was rejected.
+     * Validates the rows of one chunk, creates the valid ones in a single batch and records every outcome in
+     * {@code p}. If the batch call fails as a whole, falls back to one transaction per row so a single bad row
+     * (or a unique-constraint race) cannot sink its neighbours; that path also carries the database-outage abort.
      */
-    private String createRow(VisitorRequest row, List<VisitorResponse> created, RuntimeException[] thrown) {
+    private void processChunk(UUID jobId, List<VisitorRequest> rows, int from, int to, Progress p,
+                              List<VisitorResponse> chunkCreated) {
+        List<Integer> validIndexes = new ArrayList<>();
+        List<VisitorRequest> valid = new ArrayList<>();
+        for (int i = from; i < to; i++) {
+            VisitorRequest row = rows.get(i);
+            String problem = validationProblem(row);
+            if (problem != null) {
+                p.fail(error(jobId, i + 1, row, problem), null);
+            } else {
+                validIndexes.add(i);
+                valid.add(row);
+            }
+        }
+        if (valid.isEmpty()) {
+            return;
+        }
+        List<BulkCreateResult> results = null;
+        try {
+            results = visitorService.createBatchForBulk(valid);
+            if (results == null || results.size() != valid.size()) {
+                throw new IllegalStateException("Batch returned " + (results == null ? "no" : results.size())
+                        + " results for " + valid.size() + " rows");
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Bulk visitor job {}: batch of rows {}-{} failed ({}); retrying row by row", jobId, from + 1, to,
+                    ex.toString());
+            results = null;
+        }
+        for (int k = 0; k < valid.size(); k++) {
+            if (results == null && p.aborted()) {
+                return;
+            }
+            int rowIndex = validIndexes.get(k);
+            VisitorRequest row = valid.get(k);
+            BulkCreateResult result;
+            if (results != null) {
+                result = results.get(k);
+            } else {
+                try {
+                    result = BulkCreateResult.created(visitorService.createForBulk(row));
+                } catch (RuntimeException ex) {
+                    result = BulkCreateResult.failed(ex);
+                }
+            }
+            if (result.error() == null) {
+                p.created++;
+                p.processed++;
+                p.consecutiveInfraFailures = 0;
+                chunkCreated.add(result.visitor());
+            } else {
+                RuntimeException ex = result.error();
+                String message = truncate(ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName());
+                p.fail(error(jobId, rowIndex + 1, row, message), ex);
+            }
+        }
+    }
+
+    /** @return {@code null} when the row is well-formed, otherwise why it was rejected. */
+    private String validationProblem(VisitorRequest row) {
         if (row == null) {
             return "Row is empty";
         }
@@ -209,15 +259,26 @@ public class VisitorBulkJobRunner {
                 .map((ConstraintViolation<VisitorRequest> v) -> v.getPropertyPath() + ": " + v.getMessage())
                 .sorted()
                 .toList();
-        if (!violations.isEmpty()) {
-            return truncate("Validation failed: " + String.join("; ", violations));
+        return violations.isEmpty() ? null : truncate("Validation failed: " + String.join("; ", violations));
+    }
+
+    /** Running totals of a job; {@code processed} counts rows whose outcome is known. */
+    private static final class Progress {
+        int processed;
+        int created;
+        int failed;
+        int consecutiveInfraFailures;
+        List<VisitorBulkJobError> pendingErrors = new ArrayList<>();
+
+        void fail(VisitorBulkJobError error, Throwable cause) {
+            failed++;
+            processed++;
+            pendingErrors.add(error);
+            consecutiveInfraFailures = isInfrastructureFailure(cause) ? consecutiveInfraFailures + 1 : 0;
         }
-        try {
-            created.add(visitorService.createForBulk(row));
-            return null;
-        } catch (RuntimeException ex) {
-            thrown[0] = ex;
-            return truncate(ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName());
+
+        boolean aborted() {
+            return consecutiveInfraFailures >= MAX_CONSECUTIVE_INFRA_FAILURES;
         }
     }
 

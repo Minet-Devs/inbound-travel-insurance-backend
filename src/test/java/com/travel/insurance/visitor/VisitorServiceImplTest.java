@@ -782,6 +782,121 @@ class VisitorServiceImplTest {
         verify(visitorRepository).save(visitor);
     }
 
+    private VisitorRequest requestFor(UUID policy, String passport) {
+        return new VisitorRequest(policy, request.fullName(), passport, request.dateOfBirth(), request.gender(),
+                request.nationality(), request.address(), request.email(), request.phoneNumber(), request.dateIn(),
+                request.dateOut(), request.maritalStatus(), request.reasonForTravel(), request.facePhotoUrl(),
+                null, null, null, null, null, null, null, null, null);
+    }
+
+    @Test
+    void createBatchForBulkReadsEachPolicyAndInsurerOnceAndAllocatesSerialsInOneCall() {
+        when(policyService.getEntityById(policyId)).thenReturn(samplePolicy());
+        when(visitorRepository.findExistingPassportNumberHashes(any())).thenReturn(List.of());
+        when(certificateSerialNumberGenerator.nextBatch(any())).thenReturn(List.of("MINET-2026-000001",
+                "MINET-2026-000002", "MINET-2026-000003"));
+        when(visitorRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        List<BulkCreateResult> results = visitorService.createBatchForBulk(
+                List.of(requestFor(policyId, "P1"), requestFor(policyId, "P2"), requestFor(policyId, "P3")));
+
+        assertThat(results).allSatisfy(r -> assertThat(r.error()).isNull());
+        assertThat(results).extracting(r -> r.visitor().certificateSerialNumber())
+                .containsExactly("MINET-2026-000001", "MINET-2026-000002", "MINET-2026-000003");
+        assertThat(results).extracting(r -> r.visitor().insurerId()).containsOnly(insurerId);
+        verify(policyService, org.mockito.Mockito.times(1)).getEntityById(policyId);
+        verify(insurerRepository, org.mockito.Mockito.times(1)).findById(insurerId);
+        verify(visitorRepository, org.mockito.Mockito.times(1)).findExistingPassportNumberHashes(any());
+        verify(certificateSerialNumberGenerator).nextBatch(List.of("Minet Insurance", "Minet Insurance",
+                "Minet Insurance"));
+        verify(visitorRepository, never()).existsByPassportNumberHash(any());
+        verify(visitorRepository, never()).save(any(Visitor.class));
+        verify(visitorRepository).flush();
+        ArgumentCaptor<VisitorCreatedEvent> events = ArgumentCaptor.forClass(VisitorCreatedEvent.class);
+        verify(eventPublisher, org.mockito.Mockito.times(3)).publishEvent(events.capture());
+        assertThat(events.getAllValues()).extracting(VisitorCreatedEvent::bulk).containsOnly(true);
+    }
+
+    @Test
+    void createBatchForBulkReportsBadRowsInTheirSlotWithoutAffectingTheOthers() {
+        UUID unknownPolicy = UUID.randomUUID();
+        when(policyService.getEntityById(policyId)).thenReturn(samplePolicy());
+        when(policyService.getEntityById(unknownPolicy))
+                .thenThrow(new ResourceNotFoundException("Policy not found: " + unknownPolicy));
+        when(visitorRepository.findExistingPassportNumberHashes(any())).thenReturn(List.of(hashOf("TAKEN")));
+        when(certificateSerialNumberGenerator.nextBatch(any())).thenReturn(List.of("MINET-2026-000001"));
+        when(visitorRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        List<BulkCreateResult> results = visitorService.createBatchForBulk(List.of(
+                requestFor(unknownPolicy, "P1"),
+                requestFor(policyId, "TAKEN"),
+                requestFor(policyId, "P3"),
+                requestFor(policyId, "P3")));
+
+        assertThat(results.get(0).error()).isInstanceOf(ResourceNotFoundException.class);
+        assertThat(results.get(1).error()).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Visitor already exists with passport number: TAKEN");
+        assertThat(results.get(2).error()).isNull();
+        assertThat(results.get(2).visitor().passportNumber()).isEqualTo("P3");
+        assertThat(results.get(3).error()).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("P3");
+        verify(eventPublisher, org.mockito.Mockito.times(1)).publishEvent(any(VisitorCreatedEvent.class));
+    }
+
+    @Test
+    void createBatchForBulkRejectsRowsOfAnInsurerWithNoQuota() {
+        Insurer exhausted = new Insurer();
+        exhausted.setId(insurerId);
+        exhausted.setName("Minet Insurance");
+        exhausted.setPolicyToken(0L);
+        when(insurerRepository.findById(insurerId)).thenReturn(Optional.of(exhausted));
+        when(policyService.getEntityById(policyId)).thenReturn(samplePolicy());
+        when(visitorRepository.findExistingPassportNumberHashes(any())).thenReturn(List.of());
+        when(certificateSerialNumberGenerator.nextBatch(any())).thenReturn(List.of());
+        when(visitorRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        List<BulkCreateResult> results = visitorService.createBatchForBulk(
+                List.of(requestFor(policyId, "P1"), requestFor(policyId, "P2")));
+
+        assertThat(results).extracting(r -> r.error().getMessage())
+                .containsOnly("Insurer 'Minet Insurance' has no available policies left");
+        verify(eventPublisher, never()).publishEvent(any(VisitorCreatedEvent.class));
+    }
+
+    @Test
+    void createBatchForBulkPropagatesADatabaseFailureSoTheCallerCanRetryRowByRow() {
+        when(policyService.getEntityById(policyId)).thenReturn(samplePolicy());
+        when(visitorRepository.findExistingPassportNumberHashes(any())).thenReturn(List.of());
+        when(certificateSerialNumberGenerator.nextBatch(any())).thenReturn(List.of("MINET-2026-000001"));
+        when(visitorRepository.saveAll(any()))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("duplicate key"));
+
+        assertThatThrownBy(() -> visitorService.createBatchForBulk(List.of(requestFor(policyId, "P1"))))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        verify(eventPublisher, never()).publishEvent(any(VisitorCreatedEvent.class));
+    }
+
+    @Test
+    void getEntitiesByIdsLoadsThemInOneQueryAndSkipsTheQueryForNoIds() {
+        UUID id = UUID.randomUUID();
+        Visitor visitor = new Visitor();
+        when(visitorRepository.findAllById(List.of(id))).thenReturn(List.of(visitor));
+
+        assertThat(visitorService.getEntitiesByIds(List.of(id))).containsExactly(visitor);
+        assertThat(visitorService.getEntitiesByIds(List.of())).isEmpty();
+        verify(visitorRepository, org.mockito.Mockito.times(1)).findAllById(any());
+    }
+
+    @Test
+    void markAllSentToMinetUpdatesInOneStatementAndIgnoresAnEmptyList() {
+        List<UUID> ids = List.of(UUID.randomUUID(), UUID.randomUUID());
+
+        visitorService.markAllSentToMinet(ids);
+        visitorService.markAllSentToMinet(List.of());
+
+        verify(visitorRepository, org.mockito.Mockito.times(1)).markSentToMinet(ids);
+    }
+
     @Test
     void markSentToMinetSetsTheFlag() {
         UUID id = UUID.randomUUID();

@@ -30,6 +30,25 @@ class CertificateSerialNumberGeneratorTest {
     }
 
     @Test
+    void nextBatchAllocatesOneSequenceRoundTripAndAssignsAscendingValuesInOrder() {
+        when(visitorRepository.nextCertificateSerialValues(3)).thenReturn(java.util.List.of(12L, 10L, 11L));
+
+        java.util.List<String> serials = generator.nextBatch(java.util.List.of("Acme Insurance", "Beta Cover", "Acme"));
+
+        int year = Year.now().getValue();
+        assertThat(serials).containsExactly("ACME-" + year + "-000010", "BETA-" + year + "-000011",
+                "ACME-" + year + "-000012");
+        org.mockito.Mockito.verify(visitorRepository, org.mockito.Mockito.never()).nextCertificateSerialValue();
+    }
+
+    @Test
+    void nextBatchOfNothingTouchesNoSequence() {
+        assertThat(generator.nextBatch(java.util.List.of())).isEmpty();
+
+        org.mockito.Mockito.verifyNoInteractions(visitorRepository);
+    }
+
+    @Test
     void formatUsesFirstWordOfMultiWordInsurerName() {
         assertThat(CertificateSerialNumberGenerator.format("Acme Insurance", 2026, 42L))
                 .isEqualTo("ACME-2026-000042");

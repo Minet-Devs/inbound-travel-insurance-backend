@@ -44,6 +44,7 @@ import java.time.DayOfWeek;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -86,6 +87,96 @@ public class VisitorServiceImpl implements VisitorService {
     @Override
     public VisitorResponse createForBulk(VisitorRequest request) {
         return doCreate(request, true);
+    }
+
+    @Override
+    public List<BulkCreateResult> createBatchForBulk(List<VisitorRequest> requests) {
+        int size = requests.size();
+        BulkCreateResult[] results = new BulkCreateResult[size];
+        Map<UUID, Policy> policies = new HashMap<>();
+        Map<UUID, Insurer> insurers = new HashMap<>();
+
+        String[] hashes = new String[size];
+        for (int i = 0; i < size; i++) {
+            try {
+                hashes[i] = blindIndexService.hmac(requests.get(i).passportNumber());
+            } catch (RuntimeException ex) {
+                results[i] = BulkCreateResult.failed(ex);
+            }
+        }
+        Set<String> taken = new java.util.HashSet<>(visitorRepository.findExistingPassportNumberHashes(
+                java.util.Arrays.stream(hashes).filter(java.util.Objects::nonNull).distinct().toList()));
+
+        List<Visitor> toSave = new ArrayList<>();
+        List<Integer> saveIndexes = new ArrayList<>();
+        List<String> insurerNames = new ArrayList<>();
+        for (int i = 0; i < size; i++) {
+            if (results[i] != null) {
+                continue;
+            }
+            VisitorRequest request = requests.get(i);
+            try {
+                Policy policy = policies.get(request.policyId());
+                if (policy == null) {
+                    policy = policyService.getEntityById(request.policyId());
+                    policies.put(request.policyId(), policy);
+                }
+                validateCoverPeriod(request);
+                validateNationalityNotExempt(request);
+                Insurer insurer = insurers.get(policy.getInsurerId());
+                if (insurer == null) {
+                    insurer = requireInsurerWithQuota(policy);
+                    insurers.put(policy.getInsurerId(), insurer);
+                } else if (insurer.getPolicyToken() == null || insurer.getPolicyToken() <= 0) {
+                    throw new IllegalStateException(
+                            "Insurer '" + insurer.getName() + "' has no available policies left");
+                }
+                if (!taken.add(hashes[i])) {
+                    throw new IllegalStateException(
+                            "Visitor already exists with passport number: " + request.passportNumber());
+                }
+                Visitor visitor = visitorMapper.toEntity(request);
+                visitor.setInsurerId(policy.getInsurerId());
+                visitor.setPassportNumberHash(hashes[i]);
+                visitor.setEmailHash(blindIndexService.hmac(request.email()));
+                toSave.add(visitor);
+                saveIndexes.add(i);
+                insurerNames.add(visitor.getVisitorStatus() == VisitorStatus.ACTIVE ? insurer.getName() : null);
+            } catch (RuntimeException ex) {
+                results[i] = BulkCreateResult.failed(ex);
+            }
+        }
+
+        List<String> serialOwners = insurerNames.stream().filter(java.util.Objects::nonNull).toList();
+        Iterator<String> serials = certificateSerialNumberGenerator.nextBatch(serialOwners).iterator();
+        for (int k = 0; k < toSave.size(); k++) {
+            if (insurerNames.get(k) != null) {
+                toSave.get(k).setCertificateSerialNumber(serials.next());
+            }
+        }
+        List<Visitor> saved = visitorRepository.saveAll(toSave);
+        visitorRepository.flush();
+        for (int k = 0; k < saved.size(); k++) {
+            Visitor visitor = saved.get(k);
+            eventPublisher.publishEvent(new VisitorCreatedEvent(visitor.getId(), visitor.getPolicyId(), true));
+            results[saveIndexes.get(k)] = BulkCreateResult.created(visitorMapper.toResponse(visitor));
+        }
+        return java.util.Arrays.asList(results);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Visitor> getEntitiesByIds(Collection<UUID> ids) {
+        return ids.isEmpty() ? List.of() : visitorRepository.findAllById(ids);
+    }
+
+    /** REQUIRES_NEW for the same reason as {@link #markSentToMinet}. */
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markAllSentToMinet(Collection<UUID> ids) {
+        if (!ids.isEmpty()) {
+            visitorRepository.markSentToMinet(ids);
+        }
     }
 
     private VisitorResponse doCreate(VisitorRequest request, boolean bulk) {

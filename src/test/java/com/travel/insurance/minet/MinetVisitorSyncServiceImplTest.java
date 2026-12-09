@@ -57,12 +57,14 @@ class MinetVisitorSyncServiceImplTest {
         UUID noSerial = UUID.randomUUID();
         UUID rejected = UUID.randomUUID();
         when(minetClient.fetchToken()).thenReturn("tok");
-        when(visitorService.getEntityById(visitorId)).thenReturn(visitor("SP1", false));
+        Visitor good = visitor("SP1", false);
         Visitor withoutSerial = visitor(null, false);
-        when(visitorService.getEntityById(noSerial)).thenReturn(withoutSerial);
+        withoutSerial.setId(noSerial);
         Visitor rejectedVisitor = visitor("SP2", false);
+        rejectedVisitor.setId(rejected);
         rejectedVisitor.setPassportNumber("REJECTED");
-        when(visitorService.getEntityById(rejected)).thenReturn(rejectedVisitor);
+        when(visitorService.getEntitiesByIds(java.util.List.of(noSerial, rejected, visitorId)))
+                .thenReturn(java.util.List.of(withoutSerial, rejectedVisitor, good));
         doThrow(new MinetClientException("rejected")).when(minetClient)
                 .sendVisitor(MinetVisitorSyncListener.toRequest(rejectedVisitor), "tok");
 
@@ -70,9 +72,42 @@ class MinetVisitorSyncServiceImplTest {
 
         assertThat(sent).isEqualTo(1);
         verify(minetClient, org.mockito.Mockito.times(1)).fetchToken();
-        verify(visitorService).markSentToMinet(visitorId);
-        verify(visitorService, never()).markSentToMinet(noSerial);
-        verify(visitorService, never()).markSentToMinet(rejected);
+        verify(visitorService).markAllSentToMinet(java.util.List.of(visitorId));
+        verify(visitorService, never()).markSentToMinet(any());
+    }
+
+    @Test
+    void syncVisitorsSendsEveryVisitorAndMarksThemAllInOneCall() {
+        int n = 25;
+        java.util.List<UUID> ids = new java.util.ArrayList<>();
+        java.util.List<Visitor> visitors = new java.util.ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            Visitor v = visitor("SP" + i, false);
+            v.setId(UUID.randomUUID());
+            v.setPassportNumber("P" + i);
+            ids.add(v.getId());
+            visitors.add(v);
+        }
+        when(minetClient.fetchToken()).thenReturn("tok");
+        when(visitorService.getEntitiesByIds(ids)).thenReturn(visitors);
+
+        int sent = service.syncVisitors(ids);
+
+        assertThat(sent).isEqualTo(n);
+        verify(minetClient, org.mockito.Mockito.times(n)).sendVisitor(any(), org.mockito.ArgumentMatchers.eq("tok"));
+        org.mockito.ArgumentCaptor<java.util.Collection<UUID>> marked = org.mockito.ArgumentCaptor.forClass(java.util.Collection.class);
+        verify(visitorService).markAllSentToMinet(marked.capture());
+        assertThat(marked.getValue()).containsExactlyInAnyOrderElementsOf(ids);
+    }
+
+    @Test
+    void syncVisitorsStillReportsTheSendsWhenMarkingThemFails() {
+        when(minetClient.fetchToken()).thenReturn("tok");
+        when(visitorService.getEntitiesByIds(java.util.List.of(visitorId)))
+                .thenReturn(java.util.List.of(visitor("SP1", false)));
+        doThrow(new IllegalStateException("db down")).when(visitorService).markAllSentToMinet(any());
+
+        assertThat(service.syncVisitors(java.util.List.of(visitorId))).isEqualTo(1);
     }
 
     @Test
