@@ -102,6 +102,61 @@ class VisitorBulkUploadServiceImplTest {
         assertThatThrownBy(() -> service.getJob(jobId)).isInstanceOf(ResourceNotFoundException.class);
     }
 
+    private static final org.springframework.data.domain.Pageable PAGE =
+            org.springframework.data.domain.PageRequest.of(0, 20);
+
+    @Test
+    void adminListsEveryJobInTheStatus() {
+        VisitorBulkJob job = new VisitorBulkJob();
+        job.setStatus(BulkJobStatus.RUNNING);
+        when(jobRepository.findByStatus(BulkJobStatus.RUNNING, PAGE))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(job)));
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken("admin", "x", "ROLE_ADMIN"));
+
+        assertThat(service.listJobs(BulkJobStatus.RUNNING, PAGE).getContent())
+                .extracting(BulkJobResponse::status).containsExactly(BulkJobStatus.RUNNING);
+    }
+
+    @Test
+    void adminWithoutAStatusListsAllJobs() {
+        when(jobRepository.findAll(PAGE)).thenReturn(new org.springframework.data.domain.PageImpl<>(List.of()));
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken("admin", "x", "ROLE_ADMIN"));
+
+        assertThat(service.listJobs(null, PAGE).getContent()).isEmpty();
+        verify(jobRepository).findAll(PAGE);
+    }
+
+    @Test
+    void nonAdminListsOnlyTheJobsTheySubmitted() {
+        UUID userId = UUID.randomUUID();
+        com.travel.insurance.common.util.AuthenticatedUser principal =
+                new com.travel.insurance.common.util.AuthenticatedUser(userId, null, "CONTACT_CENTER");
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken(principal, "x", "ROLE_CONTACT_CENTER"));
+        when(jobRepository.findByStatusAndCreatedBy(BulkJobStatus.QUEUED, userId, PAGE))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of()));
+        when(jobRepository.findByCreatedBy(userId, PAGE))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of()));
+
+        service.listJobs(BulkJobStatus.QUEUED, PAGE);
+        service.listJobs(null, PAGE);
+
+        verify(jobRepository).findByStatusAndCreatedBy(BulkJobStatus.QUEUED, userId, PAGE);
+        verify(jobRepository).findByCreatedBy(userId, PAGE);
+        verify(jobRepository, org.mockito.Mockito.never()).findAll(any(org.springframework.data.domain.Pageable.class));
+    }
+
+    @Test
+    void nonAdminWithoutAResolvableUserSeesNothing() {
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken("someone", "x", "ROLE_CONTACT_CENTER"));
+
+        assertThat(service.listJobs(BulkJobStatus.FAILED, PAGE).getContent()).isEmpty();
+        org.mockito.Mockito.verifyNoInteractions(jobRepository);
+    }
+
     @Test
     void letsAdminReadAnyJob() {
         UUID jobId = UUID.randomUUID();

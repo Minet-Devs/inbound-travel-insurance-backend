@@ -1,5 +1,7 @@
 package com.travel.insurance.visitorbulk;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -11,6 +13,12 @@ import java.util.Collection;
 import java.util.UUID;
 
 public interface VisitorBulkJobRepository extends JpaRepository<VisitorBulkJob, UUID> {
+
+    Page<VisitorBulkJob> findByStatus(BulkJobStatus status, Pageable pageable);
+
+    Page<VisitorBulkJob> findByStatusAndCreatedBy(BulkJobStatus status, UUID createdBy, Pageable pageable);
+
+    Page<VisitorBulkJob> findByCreatedBy(UUID createdBy, Pageable pageable);
 
     @Transactional
     @Modifying

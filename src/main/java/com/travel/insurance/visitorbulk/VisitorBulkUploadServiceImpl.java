@@ -63,6 +63,23 @@ public class VisitorBulkUploadServiceImpl implements VisitorBulkUploadService {
     }
 
     @Override
+    public Page<BulkJobResponse> listJobs(BulkJobStatus status, Pageable pageable) {
+        Page<VisitorBulkJob> jobs;
+        if (SecurityUtils.hasRole("ADMIN")) {
+            jobs = status == null ? jobRepository.findAll(pageable) : jobRepository.findByStatus(status, pageable);
+        } else {
+            UUID userId = SecurityUtils.currentUserId().orElse(null);
+            if (userId == null) {
+                return Page.empty(pageable);
+            }
+            jobs = status == null
+                    ? jobRepository.findByCreatedBy(userId, pageable)
+                    : jobRepository.findByStatusAndCreatedBy(status, userId, pageable);
+        }
+        return jobs.map(this::toResponse);
+    }
+
+    @Override
     public Page<BulkJobErrorResponse> getJobErrors(UUID jobId, Pageable pageable) {
         requireAccessible(jobId);
         return errorRepository.findByJobIdOrderByRowNumber(jobId, pageable)

@@ -6,6 +6,7 @@ import com.travel.insurance.visitorbulk.dto.BulkJobResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -32,6 +34,14 @@ public class VisitorBulkUploadController {
     @PostMapping
     public ResponseEntity<BulkJobResponse> submit(@RequestBody List<VisitorRequest> rows) {
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(bulkUploadService.submit(rows));
+    }
+
+    /** Newest first by default; {@code status} is optional. ADMIN sees all jobs, others only their own. */
+    @GetMapping("/jobs")
+    public ResponseEntity<Page<BulkJobResponse>> listJobs(
+            @RequestParam(required = false) BulkJobStatus status,
+            @PageableDefault(size = 20, sort = "createdDate", direction = Sort.Direction.DESC) Pageable pageable) {
+        return ResponseEntity.ok(bulkUploadService.listJobs(status, pageable));
     }
 
     @GetMapping("/jobs/{jobId}")

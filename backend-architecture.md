@@ -2110,7 +2110,9 @@ Full design and trade-offs: `visitors-bulk-upload-api-design.md`.
 - **Endpoints** (`ADMIN`, `CONTACT_CENTER`): `POST /api/v1/visitors/bulk` takes a JSON array of
   `VisitorRequest` and returns `202` with a job (`id`, `status`, counters); `GET /api/v1/visitors/bulk/jobs/{id}`
   returns progress; `GET /api/v1/visitors/bulk/jobs/{id}/errors` pages per-row failures (`rowNumber`,
-  `passportNumber`, `message`). A job is visible to its submitter and `ADMIN` only (others get 404).
+  `passportNumber`, `message`); `GET /api/v1/visitors/bulk/jobs?status=RUNNING` pages jobs (newest first,
+  `status` optional: `QUEUED|RUNNING|COMPLETED|FAILED`, unknown value → 400; `ADMIN` sees all jobs, others only
+  the ones they submitted). A job is visible to its submitter and `ADMIN` only (others get 404).
 - **Statuses:** `QUEUED → RUNNING → COMPLETED | FAILED`. `COMPLETED` = every row attempted (see `failedRows`);
   `FAILED` = the job itself did not finish (crash or restart; `failureReason`).
 - **Processing:** `VisitorBulkJobRunner` runs on the single-thread `bulkUploadExecutor` (queue 5; a full queue
