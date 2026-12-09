@@ -35,6 +35,24 @@ public interface VisitorService {
      */
     VisitorResponse createForBulk(VisitorRequest request);
 
+    /**
+     * Creates a chunk of visitors in one transaction with JDBC-batched inserts: each distinct policy and
+     * insurer is read once, duplicate passports are found with one query, and certificate serials come from
+     * one sequence round trip. A row that fails validation (policy, cover period, nationality, quota,
+     * duplicate passport) is reported in its slot of the result and does not affect the others. If the
+     * database rejects the batch itself the whole transaction rolls back and the exception propagates, so the
+     * caller can retry the rows one by one with {@link #createForBulk}. Events are flagged {@code bulk}.
+     *
+     * @return one result per input row, in order
+     */
+    List<BulkCreateResult> createBatchForBulk(List<VisitorRequest> requests);
+
+    /** The visitors with these ids, in no particular order; unknown ids are simply absent. */
+    List<Visitor> getEntitiesByIds(java.util.Collection<UUID> ids);
+
+    /** Marks all of these visitors sent to Minet with one statement (REQUIRES_NEW, like {@link #markSentToMinet}). */
+    void markAllSentToMinet(java.util.Collection<UUID> ids);
+
     VisitorResponse getById(UUID id);
 
     /** ISO 3166-1 alpha-3 codes of nationalities exempt from the inbound policy, sorted. */

@@ -5,7 +5,13 @@ import com.travel.insurance.visitor.VisitorService;
 import com.travel.insurance.visitor.dto.VisitorResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 
 @Slf4j
 @Service
@@ -15,28 +21,48 @@ public class MinetVisitorSyncServiceImpl implements MinetVisitorSyncService {
     private final VisitorService visitorService;
     private final MinetClient minetClient;
 
+    /** Minet takes one visitor per request, so the batch is sent over a few concurrent connections. */
+    @Value("${app.minet.sync-concurrency:4}")
+    private int concurrency = 4;
+
     @Override
     public int syncVisitors(java.util.Collection<java.util.UUID> visitorIds) {
         if (visitorIds.isEmpty()) {
             return 0;
         }
         String token = minetClient.fetchToken();
-        int sent = 0;
-        for (java.util.UUID id : visitorIds) {
-            try {
-                Visitor visitor = visitorService.getEntityById(id);
+        java.util.Set<java.util.UUID> found = new java.util.HashSet<>();
+        List<Visitor> visitors = visitorService.getEntitiesByIds(visitorIds);
+        List<java.util.UUID> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Semaphore permits = new Semaphore(Math.max(1, concurrency));
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (Visitor visitor : visitors) {
+                found.add(visitor.getId());
                 if (visitor.getCertificateSerialNumber() == null) {
-                    log.warn("Visitor {} has no certificate serial number yet; not sending to Minet", id);
+                    log.warn("Visitor {} has no certificate serial number yet; not sending to Minet", visitor.getId());
                     continue;
                 }
-                minetClient.sendVisitor(MinetVisitorSyncListener.toRequest(visitor), token);
-                visitorService.markSentToMinet(id);
-                sent++;
-            } catch (Exception ex) {
-                log.error("Failed to send visitor {} to Minet: {}", id, ex.getMessage());
+                permits.acquireUninterruptibly();
+                pool.submit(() -> {
+                    try {
+                        minetClient.sendVisitor(MinetVisitorSyncListener.toRequest(visitor), token);
+                        sent.add(visitor.getId());
+                    } catch (Exception ex) {
+                        log.error("Failed to send visitor {} to Minet: {}", visitor.getId(), ex.getMessage());
+                    } finally {
+                        permits.release();
+                    }
+                });
             }
         }
-        return sent;
+        visitorIds.stream().filter(id -> !found.contains(id))
+                .forEach(id -> log.error("Failed to send visitor {} to Minet: visitor not found", id));
+        try {
+            visitorService.markAllSentToMinet(sent);
+        } catch (RuntimeException ex) {
+            log.error("Minet accepted {} visitors but marking them sent failed: {}", sent.size(), ex.getMessage());
+        }
+        return sent.size();
     }
 
     @Override

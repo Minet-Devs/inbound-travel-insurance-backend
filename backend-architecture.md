@@ -90,7 +90,7 @@ com.travel.insurance/
 ├── 📁 visitorbulk/                         # Feature: async bulk visitor upload (see Visitor Bulk Upload)
 │   ├── VisitorBulkUploadController.java    # POST /api/v1/visitors/bulk (202), GET .../jobs/{id}, .../jobs/{id}/errors
 │   ├── VisitorBulkUploadService(Impl).java # records the job, hands rows to the runner; owner/ADMIN access check
-│   ├── VisitorBulkJobRunner.java           # @Async worker: per-row validate + VisitorService.create; restart sweep
+│   ├── VisitorBulkJobRunner.java           # @Async worker: validate, create 100-row chunks via VisitorService.createBatchForBulk; restart sweep
 │   ├── VisitorBulkJob.java / VisitorBulkJobError.java, BulkJobStatus.java, repositories, dto/
 │
 ├── 📁 notification/                        # Feature: Visitor-facing notifications
@@ -2122,10 +2122,16 @@ Full design and trade-offs: `visitors-bulk-upload-api-design.md`.
 - **Statuses:** `QUEUED → RUNNING → COMPLETED | FAILED`. `COMPLETED` = every row attempted (see `failedRows`);
   `FAILED` = the job itself did not finish (crash or restart; `failureReason`).
 - **Processing:** `VisitorBulkJobRunner` runs on the single-thread `bulkUploadExecutor` (queue 5; a full queue
-  gives 409), validates each row with Bean Validation, and calls `VisitorService.createForBulk` per row — one
-  transaction each, so every validation rule matches a single create. Partial success: bad rows are recorded,
-  good rows stay. Counters and row errors are flushed every 10 rows or 2 s, whichever comes first, so a slow job
-  is never silent. **Abort:** if 5 rows in a row fail because the database is unreachable (pool exhausted /
+  gives 409), validates each row with Bean Validation, and creates the valid rows **100 at a time** through
+  `VisitorService.createBatchForBulk`: one transaction per chunk, JDBC-batched inserts, each distinct policy and
+  insurer read once per chunk, duplicate passports found with one `IN` query (plus in-chunk duplicates), and
+  certificate serials taken from one `generate_series` sequence call. The same rules as a single create apply
+  per row and a failing row is reported in its own slot (`BulkCreateResult`), so partial success is kept: bad
+  rows are recorded, good rows stay. If the database rejects the chunk as a whole (e.g. a unique-constraint
+  race) the transaction rolls back and the runner retries that chunk row by row with `createForBulk`, one
+  transaction each. Counters and row errors are flushed at a chunk boundary once 500 rows or 2 s have passed
+  since the last flush (and at the end), so a slow job is never silent. **Abort:** if 5 rows in a row (in the
+  row-by-row fallback) fail because the database is unreachable (pool exhausted /
   connection lost: `SQLTransientException`, `CannotCreateTransactionException`,
   `DataAccessResourceFailureException`, Hibernate `JDBCConnectionException` anywhere in the cause chain) the job
   stops as `FAILED` with a `failureReason` naming the row it stopped at and how many rows were not attempted,
@@ -2135,11 +2141,14 @@ Full design and trade-offs: `visitors-bulk-upload-api-design.md`.
 - **Deferred side effects (still per 100 rows, independent of the progress flush):** `createForBulk` publishes `VisitorCreatedEvent` with `bulk = true`, which
   `VisitorCreatedListener` (benefits), `PolicyConsumptionListener` (insurer token), `MinetVisitorSyncListener`
   and the activation-email `onVisitorCreated` all ignore. The runner does that work in batches instead: after
-  every 100 rows `VisitorBenefitService.provisionCatalogBenefits` (catalog loaded once, one `saveAll`,
+  every 100 rows `VisitorBenefitService.provisionCatalogBenefits` (catalog loaded once, the chunk's visitors
+  loaded with one `VisitorService.getEntitiesByIds` query, one `saveAll`,
   `VisitorBenefitAssignedEvent` per visitor, which triggers the activation email) and
   `InsurerService.consumePolicyTokens` (one clamped decrement per insurer, organization token synced once);
   after the job is `COMPLETED`, `MinetVisitorSyncService.syncVisitors` sends the created visitors to Minet
-  (one access token per 100). Failures there are logged, never fail the job; a benefit/token failure sets
+  (one access token per 100; visitors loaded with one query, sent over `app.minet.sync-concurrency` (default 4)
+  concurrent connections since Minet takes one visitor per request, then marked sent with one
+  `markAllSentToMinet` update). Failures there are logged, never fail the job; a benefit/token failure sets
   `failureReason` on the `COMPLETED` job. Quota is checked per row against a token at most one chunk stale, so a
   nearly exhausted insurer can overshoot by up to 99 visitors (the token is clamped at 0).
 - **Limits:** `app.visitor-bulk.max-rows` (default 100000) → 400 above it. Row payloads live in memory, so jobs

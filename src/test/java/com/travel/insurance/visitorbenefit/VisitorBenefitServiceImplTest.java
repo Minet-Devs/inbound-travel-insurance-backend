@@ -74,8 +74,9 @@ class VisitorBenefitServiceImplTest {
         Visitor other = new Visitor();
         visitor.setVisitorStatus(com.travel.insurance.visitor.VisitorStatus.ACTIVE);
         other.setVisitorStatus(com.travel.insurance.visitor.VisitorStatus.PENDING);
-        when(visitorService.getEntityById(visitorId)).thenReturn(visitor);
-        when(visitorService.getEntityById(otherVisitorId)).thenReturn(other);
+        visitor.setId(visitorId);
+        other.setId(otherVisitorId);
+        when(visitorService.getEntitiesByIds(List.of(visitorId, otherVisitorId))).thenReturn(List.of(other, visitor));
         when(benefitService.listAll()).thenReturn(List.of(
                 new com.travel.insurance.benefit.dto.BenefitResponse(benefitId, "Medical", new BigDecimal("500.00"),
                         java.time.Instant.now(), java.time.Instant.now()),
@@ -92,6 +93,7 @@ class VisitorBenefitServiceImplTest {
         assertThat(saved.getValue()).filteredOn(vb -> vb.getVisitorId().equals(otherVisitorId))
                 .extracting(VisitorBenefit::getStatus).containsOnly(com.travel.insurance.visitor.VisitorStatus.PENDING);
         verify(benefitService, org.mockito.Mockito.times(1)).listAll();
+        verify(visitorService, org.mockito.Mockito.never()).getEntityById(any());
         verify(eventPublisher).publishEvent(new VisitorBenefitAssignedEvent(visitorId));
         verify(eventPublisher).publishEvent(new VisitorBenefitAssignedEvent(otherVisitorId));
     }

@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
@@ -63,8 +64,13 @@ public class VisitorBenefitServiceImpl implements VisitorBenefitService {
         }
         List<BenefitResponse> catalog = benefitService.listAll();
         List<VisitorBenefit> toSave = new ArrayList<>();
+        Map<UUID, Visitor> visitors = visitorService.getEntitiesByIds(visitorIds).stream()
+                .collect(Collectors.toMap(Visitor::getId, Function.identity()));
         for (UUID visitorId : visitorIds) {
-            Visitor visitor = visitorService.getEntityById(visitorId);
+            Visitor visitor = visitors.get(visitorId);
+            if (visitor == null) {
+                throw new ResourceNotFoundException("Visitor not found: " + visitorId);
+            }
             for (BenefitResponse benefit : catalog) {
                 VisitorBenefit visitorBenefit = new VisitorBenefit();
                 visitorBenefit.setVisitorId(visitorId);
