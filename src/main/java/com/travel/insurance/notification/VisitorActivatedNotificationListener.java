@@ -116,7 +116,7 @@ public class VisitorActivatedNotificationListener {
     private final EmailService emailService;
     private final MailProperties mailProperties;
 
-    @Async(AsyncConfig.NOTIFICATION_EXECUTOR)
+    @Async(AsyncConfig.ACTIVATION_EMAIL_EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onVisitorStatusChanged(VisitorStatusChangedEvent event) {
         if (event.newStatus() != VisitorStatus.ACTIVE) {
@@ -125,7 +125,7 @@ public class VisitorActivatedNotificationListener {
         sendActivationDocumentQuietly(event.visitorId());
     }
 
-    @Async(AsyncConfig.NOTIFICATION_EXECUTOR)
+    @Async(AsyncConfig.ACTIVATION_EMAIL_EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onVisitorCreated(VisitorCreatedEvent event) {
         if (event.bulk()) {
@@ -143,7 +143,7 @@ public class VisitorActivatedNotificationListener {
      * assigned, send it. Only fires for an ACTIVE visitor that has never been
      * emailed, so a visitor who already got the email is never sent a second.
      */
-    @Async(AsyncConfig.NOTIFICATION_EXECUTOR)
+    @Async(AsyncConfig.ACTIVATION_EMAIL_EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onVisitorBenefitAssigned(VisitorBenefitAssignedEvent event) {
         Visitor visitor = getVisitorAfterCommit(event.visitorId());
