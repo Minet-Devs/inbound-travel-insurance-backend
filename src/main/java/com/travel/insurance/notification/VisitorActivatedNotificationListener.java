@@ -128,6 +128,9 @@ public class VisitorActivatedNotificationListener {
     @Async(AsyncConfig.NOTIFICATION_EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onVisitorCreated(VisitorCreatedEvent event) {
+        if (event.bulk()) {
+            return; // sent via VisitorBenefitAssignedEvent once the bulk job has provisioned the benefits
+        }
         if (getVisitorAfterCommit(event.visitorId()).getVisitorStatus() != VisitorStatus.ACTIVE) {
             return;
         }

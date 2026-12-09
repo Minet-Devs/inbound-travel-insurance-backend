@@ -58,6 +58,28 @@ class InsurerServiceImplTest {
     }
 
     @Test
+    void consumePolicyTokensTakesTheBatchOffTheQuotaAndMirrorsItOntoTheOrganization() {
+        UUID insurerId = UUID.randomUUID();
+        UUID organizationId = UUID.randomUUID();
+        Insurer insurer = new Insurer();
+        insurer.setOrganizationId(organizationId);
+        when(insurerRepository.findById(insurerId)).thenReturn(Optional.of(insurer));
+        when(insurerRepository.findPolicyTokenById(insurerId)).thenReturn(Optional.of(900L));
+
+        insurerService.consumePolicyTokens(insurerId, 100);
+
+        verify(insurerRepository).consumePolicyTokens(insurerId, 100);
+        verify(organizationService).syncPolicyToken(organizationId, 900L);
+    }
+
+    @Test
+    void consumePolicyTokensDoesNothingForAnEmptyBatch() {
+        insurerService.consumePolicyTokens(UUID.randomUUID(), 0);
+
+        org.mockito.Mockito.verifyNoInteractions(insurerRepository, organizationService);
+    }
+
+    @Test
     void createSavesAndReturnsInsurer() {
         when(insurerRepository.existsByName("Acme Insurance")).thenReturn(false);
         when(insurerRepository.save(any(Insurer.class))).thenAnswer(invocation -> invocation.getArgument(0));

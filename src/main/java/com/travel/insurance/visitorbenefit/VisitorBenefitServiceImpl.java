@@ -2,6 +2,7 @@ package com.travel.insurance.visitorbenefit;
 
 import com.travel.insurance.benefit.Benefit;
 import com.travel.insurance.benefit.BenefitService;
+import com.travel.insurance.benefit.dto.BenefitResponse;
 import com.travel.insurance.claim.ClaimService;
 import com.travel.insurance.claim.ClaimUtilizationTotal;
 import com.travel.insurance.common.exception.ResourceNotFoundException;
@@ -18,6 +19,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -51,6 +54,28 @@ public class VisitorBenefitServiceImpl implements VisitorBenefitService {
         eventPublisher.publishEvent(new VisitorBenefitAssignedEvent(visitor.getId()));
         return visitorBenefitMapper.toResponse(
                 visitorBenefit, benefit.getBenefitName(), utilizedAmountFor(visitorBenefit));
+    }
+
+    @Override
+    public void provisionCatalogBenefits(Collection<UUID> visitorIds) {
+        if (visitorIds.isEmpty()) {
+            return;
+        }
+        List<BenefitResponse> catalog = benefitService.listAll();
+        List<VisitorBenefit> toSave = new ArrayList<>();
+        for (UUID visitorId : visitorIds) {
+            Visitor visitor = visitorService.getEntityById(visitorId);
+            for (BenefitResponse benefit : catalog) {
+                VisitorBenefit visitorBenefit = new VisitorBenefit();
+                visitorBenefit.setVisitorId(visitorId);
+                visitorBenefit.setBenefitId(benefit.id());
+                visitorBenefit.setLimitAmount(benefit.limitAmount());
+                visitorBenefit.setStatus(visitor.getVisitorStatus());
+                toSave.add(visitorBenefit);
+            }
+        }
+        visitorBenefitRepository.saveAll(toSave);
+        visitorIds.forEach(id -> eventPublisher.publishEvent(new VisitorBenefitAssignedEvent(id)));
     }
 
     @Override

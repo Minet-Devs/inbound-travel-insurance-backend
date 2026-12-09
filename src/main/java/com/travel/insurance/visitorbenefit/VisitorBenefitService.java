@@ -5,12 +5,21 @@ import com.travel.insurance.visitorbenefit.dto.VisitorBenefitResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
 public interface VisitorBenefitService {
 
     VisitorBenefitResponse create(VisitorBenefitRequest request);
+
+    /**
+     * Gives each (newly created) visitor every benefit in the global catalog at the catalog limit and the
+     * visitor's status, loading the catalog once and inserting in one batch, then publishes a
+     * {@code VisitorBenefitAssignedEvent} per visitor so held-back activation emails go out. Batched
+     * equivalent of {@code VisitorCreatedListener}; it does not check for existing assignments.
+     */
+    void provisionCatalogBenefits(Collection<UUID> visitorIds);
 
     VisitorBenefitResponse getById(UUID id);
 

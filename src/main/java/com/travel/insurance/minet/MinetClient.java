@@ -21,9 +21,18 @@ public class MinetClient {
     private final RestClient.Builder restClientBuilder;
 
     public void sendVisitor(MinetVisitorRequest request) {
+        sendVisitor(request, fetchAccessToken());
+    }
+
+    /** Fetches an access token for a caller that sends several visitors with {@link #sendVisitor(MinetVisitorRequest, String)}. */
+    public String fetchToken() {
+        return fetchAccessToken();
+    }
+
+    public void sendVisitor(MinetVisitorRequest request, String accessToken) {
         restClientBuilder.build().post()
                 .uri(properties.getVisitorsUrl())
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + fetchAccessToken())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(request)
                 .retrieve()

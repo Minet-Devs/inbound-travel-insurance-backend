@@ -1,8 +1,12 @@
 package com.travel.insurance.visitorbulk;
 
 import com.travel.insurance.config.AsyncConfig;
+import com.travel.insurance.insurer.InsurerService;
+import com.travel.insurance.minet.MinetVisitorSyncService;
 import com.travel.insurance.visitor.VisitorService;
 import com.travel.insurance.visitor.dto.VisitorRequest;
+import com.travel.insurance.visitor.dto.VisitorResponse;
+import com.travel.insurance.visitorbenefit.VisitorBenefitService;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
@@ -17,14 +21,20 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Deliberately not transactional: every row goes through {@link VisitorService#create}, which runs in its
- * own transaction, so one bad row never rolls back the valid ones and each created visitor publishes the
- * same {@code VisitorCreatedEvent} (benefits, policy token, Minet sync, notifications) as a single create.
+ * Deliberately not transactional: every row goes through {@link VisitorService#createForBulk}, which runs in
+ * its own transaction, so one bad row never rolls back the valid ones. The per-visitor side effects of a
+ * single create (benefit provisioning, policy-token consumption, Minet sync, activation email) are skipped
+ * for bulk rows and done in batches instead: benefits and tokens after every {@link #PROGRESS_INTERVAL}
+ * rows, Minet once the job is marked COMPLETED. The insurer quota is therefore enforced per row against a
+ * token that is at most one chunk stale, so a nearly exhausted insurer can overshoot by up to
+ * {@code PROGRESS_INTERVAL - 1} visitors (the token is clamped at zero).
  */
 @Slf4j
 @Component
@@ -34,6 +44,9 @@ public class VisitorBulkJobRunner {
     static final int PROGRESS_INTERVAL = 100;
 
     private final VisitorService visitorService;
+    private final VisitorBenefitService visitorBenefitService;
+    private final InsurerService insurerService;
+    private final MinetVisitorSyncService minetVisitorSyncService;
     private final VisitorBulkJobRepository jobRepository;
     private final VisitorBulkJobErrorRepository errorRepository;
     private final Validator validator;
@@ -66,10 +79,13 @@ public class VisitorBulkJobRunner {
 
         int created = 0;
         int failed = 0;
+        boolean deferredFailed = false;
         List<VisitorBulkJobError> pendingErrors = new ArrayList<>();
+        List<VisitorResponse> chunkCreated = new ArrayList<>();
+        List<UUID> allCreatedIds = new ArrayList<>();
         for (int i = 0; i < rows.size(); i++) {
             VisitorRequest row = rows.get(i);
-            String problem = createRow(row);
+            String problem = createRow(row, chunkCreated);
             if (problem == null) {
                 created++;
             } else {
@@ -80,6 +96,9 @@ public class VisitorBulkJobRunner {
             if (processed % PROGRESS_INTERVAL == 0 || processed == rows.size()) {
                 errorRepository.saveAll(pendingErrors);
                 pendingErrors = new ArrayList<>();
+                deferredFailed |= !completeChunk(chunkCreated);
+                chunkCreated.forEach(v -> allCreatedIds.add(v.id()));
+                chunkCreated = new ArrayList<>();
                 jobRepository.updateProgress(jobId, processed, created, failed, Instant.now());
             }
         }
@@ -87,12 +106,63 @@ public class VisitorBulkJobRunner {
         job = jobRepository.findById(jobId).orElseThrow();
         job.setStatus(BulkJobStatus.COMPLETED);
         job.setFinishedAt(Instant.now());
+        if (deferredFailed) {
+            job.setFailureReason("Visitors were created, but provisioning benefits or consuming policy tokens "
+                    + "failed for some rows; see the application log");
+        }
         jobRepository.save(job);
+        syncToMinet(allCreatedIds);
         log.info("Bulk visitor job {} finished: {} created, {} failed", jobId, created, failed);
     }
 
-    /** @return {@code null} on success, otherwise the reason the row was rejected. */
-    private String createRow(VisitorRequest row) {
+    /**
+     * Performs the work the per-visitor listeners skipped for this chunk's created visitors: every catalog
+     * benefit, and one token decrement per insurer. A failure is logged and does not stop the job.
+     *
+     * @return {@code false} if any step failed
+     */
+    private boolean completeChunk(List<VisitorResponse> created) {
+        if (created.isEmpty()) {
+            return true;
+        }
+        boolean ok = true;
+        try {
+            visitorBenefitService.provisionCatalogBenefits(created.stream().map(VisitorResponse::id).toList());
+        } catch (RuntimeException ex) {
+            ok = false;
+            log.error("Bulk visitor chunk: provisioning benefits for {} visitors failed", created.size(), ex);
+        }
+        Map<UUID, Integer> perInsurer = new HashMap<>();
+        created.forEach(v -> perInsurer.merge(v.insurerId(), 1, Integer::sum));
+        for (Map.Entry<UUID, Integer> entry : perInsurer.entrySet()) {
+            try {
+                insurerService.consumePolicyTokens(entry.getKey(), entry.getValue());
+            } catch (RuntimeException ex) {
+                ok = false;
+                log.error("Bulk visitor chunk: consuming {} policy token(s) for insurer {} failed",
+                        entry.getValue(), entry.getKey(), ex);
+            }
+        }
+        return ok;
+    }
+
+    /** Sends the created visitors to Minet in slices (one access token per slice); never fails the job. */
+    private void syncToMinet(List<UUID> visitorIds) {
+        for (int from = 0; from < visitorIds.size(); from += PROGRESS_INTERVAL) {
+            List<UUID> slice = visitorIds.subList(from, Math.min(from + PROGRESS_INTERVAL, visitorIds.size()));
+            try {
+                minetVisitorSyncService.syncVisitors(slice);
+            } catch (RuntimeException ex) {
+                log.error("Bulk visitor Minet sync of {} visitors failed", slice.size(), ex);
+            }
+        }
+    }
+
+    /**
+     * @param created receives the response of the visitor when the row is created
+     * @return {@code null} on success, otherwise the reason the row was rejected.
+     */
+    private String createRow(VisitorRequest row, List<VisitorResponse> created) {
         if (row == null) {
             return "Row is empty";
         }
@@ -104,7 +174,7 @@ public class VisitorBulkJobRunner {
             return truncate("Validation failed: " + String.join("; ", violations));
         }
         try {
-            visitorService.create(row);
+            created.add(visitorService.createForBulk(row));
             return null;
         } catch (RuntimeException ex) {
             return truncate(ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName());

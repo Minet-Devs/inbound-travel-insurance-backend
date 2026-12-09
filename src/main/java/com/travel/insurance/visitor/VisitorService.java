@@ -28,6 +28,13 @@ public interface VisitorService {
 
     VisitorResponse create(VisitorRequest request);
 
+    /**
+     * Same as {@link #create} but publishes a {@code VisitorCreatedEvent} flagged {@code bulk}, so the
+     * per-visitor side effects (benefits, policy token, Minet sync, activation email) are skipped and
+     * left to the bulk job to perform in batches.
+     */
+    VisitorResponse createForBulk(VisitorRequest request);
+
     VisitorResponse getById(UUID id);
 
     /** ISO 3166-1 alpha-3 codes of nationalities exempt from the inbound policy, sorted. */
