@@ -6,7 +6,8 @@ import com.travel.insurance.common.domain.VisitType;
  * Pre-authorization lifecycle.
  *
  * <p>Outpatient (and untyped) requests: PENDING → APPROVED / PARTIALLY_APPROVED / INCOMPLETE / REJECTED;
- * INCOMPLETE → (enhancement) → PENDING. APPROVED and PARTIALLY_APPROVED convert to a claim.
+ * INCOMPLETE, APPROVED and PARTIALLY_APPROVED → (enhancement) → PENDING. APPROVED and PARTIALLY_APPROVED
+ * convert to a claim.
  *
  * <p>Inpatient requests: an APPROVED or PARTIALLY_APPROVED decision means the patient is admitted. While
  * admitted the provider may add services (enhancement → PENDING) and documents, and finally request
@@ -47,9 +48,13 @@ public enum PreauthorizationStatus {
         return this == PENDING || this == DISCHARGE_REQUESTED;
     }
 
-    /** INCOMPLETE requests, and admitted inpatients, may have more services added. */
+    /**
+     * INCOMPLETE requests and approved ones (in full or in part) may have more services added: an admitted
+     * inpatient, or an outpatient that has not been converted to a claim yet (checked by the service).
+     * The visit type no longer changes the answer; it is kept for symmetry with the other rules.
+     */
     public boolean acceptsEnhancement(VisitType visitType) {
-        return this == INCOMPLETE || isAdmitted(visitType);
+        return this == INCOMPLETE || this == APPROVED || this == PARTIALLY_APPROVED;
     }
 
     /**
