@@ -18,7 +18,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest({MinetController.class, MinetClaimController.class, MinetClaimStatusController.class})
+@WebMvcTest({MinetController.class, MinetClaimController.class, MinetClaimStatusController.class,
+        MinetInboundRecordController.class})
 @Import(SecurityConfig.class)
 class MinetAccessControlTest {
 
@@ -36,6 +37,9 @@ class MinetAccessControlTest {
 
     @MockBean
     private com.travel.insurance.claim.ClaimService claimService;
+
+    @MockBean
+    private MinetInboundRecordService minetInboundRecordService;
 
     @MockBean
     private JwtTokenProvider jwtTokenProvider;
@@ -114,5 +118,29 @@ class MinetAccessControlTest {
     void nonAdminCannotLookUpMemberByCertificate() throws Exception {
         mockMvc.perform(get("/api/v1/visitors/minet/certificate/ACME-2026-000123"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void adminCanPostPreauthStatusWebhook() throws Exception {
+        mockMvc.perform(post("/api/v1/webhooks/minet/preauth-status").with(csrf())
+                        .contentType("application/json")
+                        .content("{\"inboundPreauthReference\":\"" + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "CONTACT_CENTER")
+    void nonAdminCannotSendMinetClaimsPreauthsOrPreauthStatus() throws Exception {
+        String member = "\"member\":{\"passportNumber\":\"A1\"},\"provider\":{\"minetServiceProviderId\":\"p\"}";
+        String[][] requests = {
+                {"claims", "{\"minetClaimId\":\"c1\",\"type\":\"DC\"," + member + "}"},
+                {"preauths", "{\"minetPreauthId\":\"p1\",\"type\":\"DC\"," + member + "}"},
+                {"preauth-status", "{\"inboundPreauthReference\":\"" + UUID.randomUUID() + "\"}"}};
+        for (String[] request : requests) {
+            mockMvc.perform(post("/api/v1/webhooks/minet/" + request[0]).with(csrf())
+                            .contentType("application/json").content(request[1]))
+                    .andExpect(status().isForbidden());
+        }
     }
 }

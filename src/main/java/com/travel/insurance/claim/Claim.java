@@ -2,6 +2,8 @@ package com.travel.insurance.claim;
 
 import com.travel.insurance.common.crypto.EncryptedStringConverter;
 import com.travel.insurance.common.domain.BaseEntity;
+import com.travel.insurance.common.domain.MinetCaptureType;
+import com.travel.insurance.common.domain.RecordSource;
 import com.travel.insurance.common.domain.VisitType;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
@@ -125,4 +127,25 @@ public class Claim extends BaseEntity {
     /** {@code eventId} of the latest processed Minet webhook event, used to ignore retries; optional. */
     @Column(length = 100)
     private String minetLastEventId;
+
+    /** Where the claim was created; MINET claims were imported from Minet. */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    private RecordSource source = RecordSource.INBOUND;
+
+    /** Minet's claim id, for claims imported from Minet; makes re-sends idempotent. */
+    @Column(length = 64)
+    private String minetClaimId;
+
+    @Column(length = 100)
+    private String minetClaimNumber;
+
+    /** How Minet captured an imported claim (direct claim or proxy). */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 10)
+    private MinetCaptureType minetClaimType;
+
+    /** Minet's own status name from the latest import or webhook, kept as sent. */
+    @Column(length = 64)
+    private String minetStatus;
 }

@@ -23,6 +23,8 @@ import com.travel.insurance.preauthorization.dto.PreauthorizationDashboardSummar
 import com.travel.insurance.preauthorization.dto.ServiceProviderPreauthorizationDistribution;
 import com.travel.insurance.icd11.dto.Icd11CodeResponse;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDecisionRequest;
+import com.travel.insurance.common.domain.MinetImportResult;
+import com.travel.insurance.common.domain.RecordSource;
 import com.travel.insurance.common.domain.VisitType;
 import com.travel.insurance.preauthorization.dto.PreauthorizationDischargeRequest;
 import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementRequest;
@@ -235,6 +237,126 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         preauthorization.setStatus(PreauthorizationStatus.APPROVED);
         preauthorization.setDecisionReason(OFFLINE_APPROVAL_REASON);
         return preauthorizationRepository.save(preauthorization).getId();
+    }
+
+    /**
+     * Creates the pre-authorization Minet made for one of its members on an INBOUND scheme, with its service
+     * lines as round 1. Minet decides it: its status is mapped with {@link MinetPreauthStatus} (pending when
+     * the status says nothing about the decision). A re-send of one already imported changes nothing.
+     */
+    @Override
+    public MinetImportResult importFromMinet(MinetPreauthImport source) {
+        Optional<Preauthorization> existing = preauthorizationRepository.findByMinetPreauthId(source.minetPreauthId());
+        if (existing.isPresent()) {
+            return new MinetImportResult(existing.get().getId(), false);
+        }
+        Visitor visitor = visitorService.getEntityById(source.visitorId());
+        Policy policy = policyService.getEntityById(visitor.getPolicyId());
+        validateBenefitExists(source.benefitId());
+        serviceProviderService.getById(source.serviceProviderId());
+        if (source.icd11CodeId() != null) {
+            icd11CodeService.getEntityById(source.icd11CodeId());
+        }
+
+        BigDecimal requested = source.requestedAmount() != null ? source.requestedAmount() : BigDecimal.ZERO;
+        Preauthorization preauthorization = new Preauthorization();
+        preauthorization.setPolicyId(policy.getId());
+        preauthorization.setInsurerId(policy.getInsurerId());
+        preauthorization.setVisitorId(visitor.getId());
+        preauthorization.setBenefitId(source.benefitId());
+        preauthorization.setServiceProviderId(source.serviceProviderId());
+        preauthorization.setIcd11CodeId(source.icd11CodeId());
+        preauthorization.setRequestedAmount(requested);
+        preauthorization.setApprovedAmount(source.approvedAmount());
+        preauthorization.setVisitType(source.visitType());
+        preauthorization.setTreatmentDate(source.treatmentDate() != null ? source.treatmentDate() : LocalDate.now());
+        preauthorization.setDischargeDate(source.dischargeDate());
+        preauthorization.setServiceDescription(source.serviceDescription());
+        preauthorization.setStatus(MinetPreauthStatus.fromMinet(source.minetStatus())
+                .orElse(PreauthorizationStatus.PENDING));
+        if (source.minetStatus() != null && !source.minetStatus().isBlank()) {
+            preauthorization.setMinetStatus(source.minetStatus().trim());
+        }
+        preauthorization.setStatusChangedAt(Instant.now());
+        preauthorization.setSource(RecordSource.MINET);
+        preauthorization.setMinetPreauthId(source.minetPreauthId());
+        preauthorization.setMinetPreauthNumber(source.minetPreauthNumber());
+        preauthorization.setMinetPreauthType(source.type());
+        preauthorization.setExchangeRate(lookupKesToUsdRate());
+        preauthorization.setApprovedAmountInDollars(toDollars(preauthorization));
+        Preauthorization saved = preauthorizationRepository.save(preauthorization);
+
+        PreauthorizationEnhancement round = new PreauthorizationEnhancement();
+        round.setPreauthorizationId(saved.getId());
+        round.setRequestedAmount(requested);
+        round.setApprovedAmount(source.approvedAmount());
+        round = preauthorizationEnhancementRepository.save(round);
+        UUID roundId = round.getId();
+        List<PreauthorizationItem> items = Optional.ofNullable(source.items()).orElse(List.of()).stream()
+                .filter(item -> item.amount() != null && item.amount().signum() > 0)
+                .map(item -> toItem(roundId, item))
+                .toList();
+        preauthorizationItemRepository.saveAll(items);
+        return new MinetImportResult(saved.getId(), true);
+    }
+
+    private static PreauthorizationItem toItem(UUID roundId, MinetPreauthImport.Item source) {
+        BigDecimal quantity = source.quantity() != null && source.quantity().signum() > 0
+                ? source.quantity() : BigDecimal.ONE;
+        PreauthorizationItem item = new PreauthorizationItem();
+        item.setEnhancementId(roundId);
+        item.setDescription(source.description() == null || source.description().isBlank()
+                ? "Service" : source.description().trim());
+        item.setQuantity(quantity);
+        item.setUnitPrice(source.unitPrice() != null && source.unitPrice().signum() > 0
+                ? source.unitPrice() : source.amount().divide(quantity, 2, RoundingMode.HALF_UP));
+        item.setAmount(source.amount());
+        item.setServiceDate(source.serviceDate());
+        return item;
+    }
+
+    @Override
+    public boolean applyMinetStatusUpdate(UUID id, String eventId, String status, BigDecimal approvedAmount,
+                                          Instant changedAt, List<String> comments) {
+        Preauthorization preauthorization = getEntityById(id);
+        if (eventId != null && eventId.equals(preauthorization.getMinetLastEventId())) {
+            log.info("Minet event {} already applied to pre-authorization {}; ignoring", eventId, id);
+            return false;
+        }
+        if (changedAt != null && preauthorization.getStatusChangedAt() != null
+                && changedAt.isBefore(preauthorization.getStatusChangedAt())) {
+            log.info("Minet event {} for pre-authorization {} is older than the last update; ignoring", eventId, id);
+            return false;
+        }
+        if (status != null && !status.isBlank()) {
+            preauthorization.setMinetStatus(status.trim());
+            Optional<PreauthorizationStatus> mapped = MinetPreauthStatus.fromMinet(status);
+            if (mapped.isPresent()) {
+                preauthorization.setStatus(mapped.get());
+            } else {
+                log.info("Minet status '{}' for pre-authorization {} does not change its decision", status, id);
+            }
+        }
+        if (approvedAmount != null) {
+            preauthorization.setApprovedAmount(approvedAmount);
+            if (preauthorization.getExchangeRate() == null) {
+                preauthorization.setExchangeRate(lookupKesToUsdRate());
+            }
+            preauthorization.setApprovedAmountInDollars(toDollars(preauthorization));
+        }
+        preauthorization.setStatusChangedAt(changedAt != null ? changedAt : Instant.now());
+        if (comments != null) {
+            String joined = comments.stream().filter(c -> c != null && !c.isBlank())
+                    .collect(Collectors.joining("\n"));
+            if (!joined.isEmpty()) {
+                preauthorization.setStatusComments(joined);
+            }
+        }
+        if (eventId != null) {
+            preauthorization.setMinetLastEventId(eventId);
+        }
+        preauthorizationRepository.save(preauthorization);
+        return true;
     }
 
     @Override
@@ -811,5 +933,19 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
                 "preauthorizationId", preauthorization.getId().toString(),
                 "policyId", preauthorization.getPolicyId().toString(),
                 "status", preauthorization.getStatus().name()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean exists(UUID id) {
+        return id != null && preauthorizationRepository.existsById(id);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isFromMinet(UUID id) {
+        return id != null && preauthorizationRepository.findById(id)
+                .map(preauthorization -> preauthorization.getSource() == RecordSource.MINET)
+                .orElse(false);
     }
 }

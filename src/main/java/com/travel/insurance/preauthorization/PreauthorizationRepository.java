@@ -13,6 +13,7 @@ import java.util.Collection;
 import java.util.List;
 import java.time.LocalDate;
 import java.util.UUID;
+import java.util.Optional;
 
 public interface PreauthorizationRepository extends JpaRepository<Preauthorization, UUID>,
         JpaSpecificationExecutor<Preauthorization>, PreauthorizationRepositoryCustom {
@@ -69,4 +70,6 @@ public interface PreauthorizationRepository extends JpaRepository<Preauthorizati
 
     Page<Preauthorization> findAllByServiceProviderIdAndInsurerId(
             UUID serviceProviderId, UUID insurerId, Pageable pageable);
+
+    Optional<Preauthorization> findByMinetPreauthId(String minetPreauthId);
 }
