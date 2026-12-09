@@ -1326,12 +1326,12 @@ class PreauthorizationServiceImplTest {
     }
 
     @Test
-    void submitEnhancementRejectsPreauthorizationThatIsNotIncomplete() {
-        Preauthorization approved = pendingPreauthorization();
-        approved.setStatus(PreauthorizationStatus.APPROVED);
-        when(preauthorizationRepository.findById(approved.getId())).thenReturn(Optional.of(approved));
+    void submitEnhancementRejectsRejectedPreauthorization() {
+        Preauthorization rejected = pendingPreauthorization();
+        rejected.setStatus(PreauthorizationStatus.REJECTED);
+        when(preauthorizationRepository.findById(rejected.getId())).thenReturn(Optional.of(rejected));
 
-        assertThatThrownBy(() -> preauthorizationService.submitEnhancement(approved.getId(),
+        assertThatThrownBy(() -> preauthorizationService.submitEnhancement(rejected.getId(),
                 new PreauthorizationEnhancementRequest(null, List.of(new PreauthorizationItemRequest(
                         "Extra", BigDecimal.ONE, BigDecimal.TEN, BigDecimal.TEN, null)))))
                 .isInstanceOf(IllegalStateException.class);
@@ -1382,15 +1382,33 @@ class PreauthorizationServiceImplTest {
     }
 
     @Test
-    void submitEnhancementRejectsPartiallyApprovedOutpatient() {
+    void submitEnhancementAcceptsApprovedOutpatientAndSendsItBackForApproval() {
+        Preauthorization outpatient = pendingPreauthorization();
+        outpatient.setVisitType(VisitType.OUTPATIENT);
+        outpatient.setStatus(PreauthorizationStatus.APPROVED);
+        outpatient.setApprovedAmount(new BigDecimal("500.00"));
+        stubRounds(outpatient, round(outpatient, 1, "500.00", "500.00"));
+
+        PreauthorizationResponse response = preauthorizationService.submitEnhancement(outpatient.getId(),
+                new PreauthorizationEnhancementRequest(null, List.of(line("Extra test", "80.00"))));
+
+        assertThat(response.status()).isEqualTo(PreauthorizationStatus.PENDING);
+        assertThat(response.requestedAmount()).isEqualByComparingTo("580.00");
+    }
+
+    @Test
+    void submitEnhancementRejectsPreauthorizationAlreadyConvertedToClaim() {
         Preauthorization outpatient = pendingPreauthorization();
         outpatient.setVisitType(VisitType.OUTPATIENT);
         outpatient.setStatus(PreauthorizationStatus.PARTIALLY_APPROVED);
+        outpatient.setConvertedToClaim(true);
         when(preauthorizationRepository.findById(outpatient.getId())).thenReturn(Optional.of(outpatient));
 
         assertThatThrownBy(() -> preauthorizationService.submitEnhancement(outpatient.getId(),
                 new PreauthorizationEnhancementRequest(null, List.of(line("Extra", "10.00")))))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("converted to a claim");
+        verify(preauthorizationRepository, never()).save(any());
     }
 
     @Test
