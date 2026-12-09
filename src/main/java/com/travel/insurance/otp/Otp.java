@@ -33,4 +33,7 @@ public class Otp extends BaseEntity {
 
     @Column(nullable = false)
     private UUID serviceProviderId;
+
+    /** Visitor the code was issued for; null for OTPs sent before this was tracked. */
+    private UUID visitorId;
 }

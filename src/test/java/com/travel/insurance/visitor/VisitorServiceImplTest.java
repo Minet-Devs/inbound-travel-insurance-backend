@@ -687,6 +687,20 @@ class VisitorServiceImplTest {
                 new InsurerVisitorCount(emptyInsurerId, "Empty Insurance", 0));
     }
 
+    @Test
+    void identitiesByIdsMapsVisitorIdsToNameAndPassportAndSkipsLookupWhenEmpty() {
+        Visitor visitor = new Visitor();
+        visitor.setId(UUID.randomUUID());
+        visitor.setFullName("Jane Doe");
+        visitor.setPassportNumber("P1234567");
+        when(visitorRepository.findAllById(List.of(visitor.getId()))).thenReturn(List.of(visitor));
+
+        assertThat(visitorService.identitiesByIds(List.of(visitor.getId())))
+                .containsExactlyEntriesOf(java.util.Map.of(visitor.getId(),
+                        new com.travel.insurance.visitor.dto.VisitorIdentity("Jane Doe", "P1234567")));
+        assertThat(visitorService.identitiesByIds(List.of())).isEmpty();
+    }
+
     private static VisitorRepository.AgeVisitorTotal ageTotal(Integer age, long total) {
         return new VisitorRepository.AgeVisitorTotal() {
             public Integer getAge() { return age; }

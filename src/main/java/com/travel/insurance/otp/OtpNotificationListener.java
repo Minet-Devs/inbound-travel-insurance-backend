@@ -30,7 +30,6 @@ import java.util.UUID;
 public class OtpNotificationListener {
 
     private static final String SENDER_DISPLAY_NAME = "Minet Inbound Travel Insurance";
-    private static final UUID OTP_SENDER_ORGANIZATION_ID = UUID.fromString("db705c1e-05e8-48c6-b0ea-62237256e7b3");
 
     private final OtpRepository otpRepository;
     private final OrganizationService organizationService;
@@ -74,7 +73,7 @@ public class OtpNotificationListener {
     private MailSettings resolveMailSettings() {
         Organization organization;
         try {
-            organization = organizationService.getEntityById(OTP_SENDER_ORGANIZATION_ID);
+            organization = organizationService.getEntityById(mailProperties.getSystemAdminId());
         } catch (ResourceNotFoundException ex) {
             return new MailSettings(mailProperties.getFrom(), null);
         }

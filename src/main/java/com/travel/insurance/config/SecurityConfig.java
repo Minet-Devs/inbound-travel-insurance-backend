@@ -66,6 +66,9 @@ public class SecurityConfig {
                     auth.requestMatchers(HttpMethod.GET, "/api/v1/service-providers/*")
                             .hasAnyRole("ADMIN", "PROVIDER_USER", "VISITOR");
                     auth.requestMatchers("/api/v1/service-providers/**").hasAnyRole("ADMIN", "PROVIDER_USER");
+                    // The OTP list exposes plaintext codes: ADMIN/CONTACT_CENTER only. send/verify stay open to
+                    // any authenticated non-KENYA_RE user (providers verify visitors with them).
+                    auth.requestMatchers(HttpMethod.GET, "/api/v1/otps").hasAnyRole("ADMIN", "CONTACT_CENTER");
                     auth.requestMatchers(HttpMethod.POST, "/api/v1/icd11-codes/**").hasRole("ADMIN");
                     auth.requestMatchers(HttpMethod.POST, "/api/v1/departments/**", "/api/v1/medical-services/**", "/api/v1/organizations/**", "/api/v1/tourist-attractions/**").hasRole("ADMIN");
                     auth.requestMatchers(HttpMethod.PUT, "/api/v1/departments/**", "/api/v1/medical-services/**", "/api/v1/organizations/**", "/api/v1/tourist-attractions/**").hasRole("ADMIN");
