@@ -52,6 +52,7 @@ class MinetClaimSyncServiceImplTest {
     private MinetClaimSyncServiceImpl service;
 
     private final UUID claimId = UUID.randomUUID();
+    private final UUID preauthId = UUID.randomUUID();
     private final UUID providerId = UUID.randomUUID();
     private final UUID visitorId = UUID.randomUUID();
     private final UUID benefitId = UUID.randomUUID();
@@ -64,6 +65,7 @@ class MinetClaimSyncServiceImplTest {
         claim.setVisitorId(visitorId);
         claim.setBenefitId(benefitId);
         claim.setVisitType(VisitType.OUTPATIENT);
+        claim.setPreauthorizationId(preauthId);
         claim.setClaimedAmount(new BigDecimal("100000.00"));
         claim.setClaimedAmountBase(new BigDecimal("769.88"));
         claim.setExchangeRate(new BigDecimal("0.008000"));
@@ -132,6 +134,7 @@ class MinetClaimSyncServiceImplTest {
         assertThat(sent.claimAmountUsd()).isEqualByComparingTo("769.88");
         assertThat(sent.exchangeRate()).isEqualByComparingTo("0.008");
         assertThat(sent.inboundClaimReference()).isEqualTo(claimId.toString());
+        assertThat(sent.inboundPreauthReference()).isEqualTo(preauthId.toString());
         verify(claimService).markSentToMinet(claimId);
         assertThat(response).isEqualTo(new MinetClaimSyncResponse(claimId, true));
     }
@@ -182,6 +185,19 @@ class MinetClaimSyncServiceImplTest {
         doThrow(new MinetClientException("boom")).when(minetClient).sendClaim(any());
 
         assertThatThrownBy(() -> service.syncClaim(claimId)).isInstanceOf(MinetClientException.class);
+        verify(claimService, never()).markSentToMinet(any());
+    }
+
+    @Test
+    void claimCreatedInMinetIsNeverSentBack() {
+        Claim claim = claim();
+        claim.setSource(com.travel.insurance.common.domain.RecordSource.MINET);
+        when(claimService.getEntityById(claimId)).thenReturn(claim);
+
+        assertThatThrownBy(() -> service.syncClaim(claimId))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("created in Minet");
+        verify(minetClient, never()).sendClaim(any());
         verify(claimService, never()).markSentToMinet(any());
     }
 }

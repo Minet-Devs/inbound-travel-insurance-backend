@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
+import java.util.Optional;
 
 public interface ClaimRepository extends JpaRepository<Claim, UUID>, JpaSpecificationExecutor<Claim>,
         ClaimRepositoryCustom {
@@ -158,4 +159,6 @@ public interface ClaimRepository extends JpaRepository<Claim, UUID>, JpaSpecific
                                                          @Param("serviceProviderId") UUID serviceProviderId,
                                                          @Param("dateFrom") Instant dateFrom,
                                                          @Param("dateTo") Instant dateTo);
+
+    Optional<Claim> findByMinetClaimId(String minetClaimId);
 }

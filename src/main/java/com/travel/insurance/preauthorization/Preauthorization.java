@@ -2,6 +2,8 @@ package com.travel.insurance.preauthorization;
 
 import com.travel.insurance.common.crypto.EncryptedStringConverter;
 import com.travel.insurance.common.domain.BaseEntity;
+import com.travel.insurance.common.domain.MinetCaptureType;
+import com.travel.insurance.common.domain.RecordSource;
 import com.travel.insurance.common.domain.VisitType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Convert;
@@ -88,4 +90,36 @@ public class Preauthorization extends BaseEntity {
 
     @Column()
     private Boolean convertedToClaim = false;
+
+    /** Where the pre-authorization was created; MINET ones were imported from Minet. */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    private RecordSource source = RecordSource.INBOUND;
+
+    /** Minet's pre-authorization id, for ones imported from Minet; makes re-sends idempotent. */
+    @Column(length = 64)
+    private String minetPreauthId;
+
+    @Column(length = 100)
+    private String minetPreauthNumber;
+
+    /** How Minet captured an imported pre-authorization (direct or proxy). */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 10)
+    private MinetCaptureType minetPreauthType;
+
+    /** Minet's own status name from the latest import or webhook, kept as sent. */
+    @Column(length = 64)
+    private String minetStatus;
+
+    /** {@code eventId} of the latest processed Minet status event, used to ignore retries. */
+    @Column(length = 100)
+    private String minetLastEventId;
+
+    /** When Minet last changed the status; older events are ignored. */
+    private Instant statusChangedAt;
+
+    /** Comments from the latest Minet status update, one per line. */
+    @Column(columnDefinition = "text")
+    private String statusComments;
 }

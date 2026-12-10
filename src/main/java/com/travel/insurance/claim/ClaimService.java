@@ -1,5 +1,6 @@
 package com.travel.insurance.claim;
 
+import com.travel.insurance.common.domain.MinetImportResult;
 import com.travel.insurance.claim.dto.AttachInvoiceRequest;
 import com.travel.insurance.claim.dto.ClaimListSummary;
 import com.travel.insurance.claim.dto.ClaimSearchCriteria;
@@ -94,4 +95,7 @@ public interface ClaimService {
 
     List<ClaimUtilizationTotal> sumClaimedAmountsByVisitorAndBenefit(
             Collection<UUID> visitorIds, Collection<UUID> benefitIds);
+
+    /** Creates a claim made in Minet; a re-send of one already imported returns its id unchanged. */
+    MinetImportResult importFromMinet(MinetClaimImport source);
 }

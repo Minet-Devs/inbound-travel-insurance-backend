@@ -9,6 +9,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
+import java.util.Optional;
 
 public interface Icd11CodeService {
 
@@ -26,4 +27,7 @@ public interface Icd11CodeService {
 
     /** Codes for the given ids; unknown ids are simply absent from the result. */
     List<Icd11CodeResponse> getByIds(Collection<UUID> ids);
+
+    /** Exact code match; empty when the code is unknown. */
+    Optional<UUID> findIdByCode(String code);
 }

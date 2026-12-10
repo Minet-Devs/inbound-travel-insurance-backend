@@ -3,6 +3,7 @@ package com.travel.insurance.minet;
 import com.travel.insurance.benefit.BenefitService;
 import com.travel.insurance.claim.Claim;
 import com.travel.insurance.claim.ClaimService;
+import com.travel.insurance.common.domain.RecordSource;
 import com.travel.insurance.common.exception.ResourceNotFoundException;
 import com.travel.insurance.icd11.Icd11CodeService;
 import com.travel.insurance.icd11.dto.Icd11CodeResponse;
@@ -52,6 +53,9 @@ public class MinetClaimSyncServiceImpl implements MinetClaimSyncService {
     @Transactional(readOnly = true)
     public MinetClaimSyncResponse syncClaim(UUID claimId) {
         Claim claim = claimService.getEntityById(claimId);
+        if (claim.getSource() == RecordSource.MINET) {
+            throw new IllegalStateException("Claim was created in Minet; it is not sent back to Minet");
+        }
         if (claim.getServiceProviderId() == null) {
             throw new IllegalStateException("Claim has no service provider; cannot send to Minet");
         }
@@ -97,7 +101,8 @@ public class MinetClaimSyncServiceImpl implements MinetClaimSyncService {
                         i.totalAmount(),
                         i.currency(),
                         GROUPED_SERVICE,
-                        GROUPED_DEPARTMENT)).toList());
+                        GROUPED_DEPARTMENT)).toList(),
+                claim.getPreauthorizationId() != null ? claim.getPreauthorizationId().toString() : null);
     }
 
     private Icd11CodeResponse diagnosis(UUID id) {

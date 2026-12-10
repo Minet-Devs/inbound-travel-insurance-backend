@@ -24,5 +24,6 @@ public interface ServiceProviderRepository extends JpaRepository<ServiceProvider
     Optional<ServiceProvider> findFirstByOrganizationId(UUID organizationId);
 
     List<ServiceProvider> findByLatitudeIsNotNullAndLongitudeIsNotNull();
-}
 
+    List<ServiceProvider> findByMinetServiceProviderId(String minetServiceProviderId);
+}

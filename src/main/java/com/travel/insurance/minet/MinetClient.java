@@ -62,6 +62,24 @@ public class MinetClient {
         }
     }
 
+    /**
+     * Sends the current state of one of our pre-authorizations to Minet (its integrations service), which copies
+     * it into Minet. Minet answers 202 once it has recorded it.
+     */
+    public void sendPreauth(MinetPreauthExport export) {
+        restClientBuilder.build().post()
+                .uri(properties.getPreauthsUrl())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + fetchAccessToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(export)
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, (req, res) -> {
+                    throw new MinetClientException("Minet pre-authorization sync failed with status "
+                            + res.getStatusCode(), res.getStatusCode().value());
+                })
+                .toBodilessEntity();
+    }
+
     private String fetchAccessToken() {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         form.add("username", properties.getUsername());
