@@ -193,4 +193,22 @@ class MinetVisitorSyncServiceImplTest {
         assertThatThrownBy(() -> service.getMemberByCertificateNumber("NOPE"))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
+
+    @Test
+    void listUnsentMembersMapsToMinetShape() {
+        VisitorResponse v = new VisitorResponse(visitorId, null, null, "Anna Smith", "A1", null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, Instant.now(), Instant.now());
+        when(visitorService.listNotSentToMinet(1000)).thenReturn(java.util.List.of(v));
+
+        assertThat(service.listUnsentMembers(1000))
+                .extracting(MinetVisitorRequest::memberNumber).containsExactly("A1");
+        verify(visitorService, never()).markSentToMinet(any());
+    }
+
+    @Test
+    void listUnsentMembersRejectsLimitBelowOne() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.listUnsentMembers(0))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

@@ -98,4 +98,16 @@ class MinetAccessControlTest {
         mockMvc.perform(get("/api/v1/visitors/minet/certificate/ACME-2026-000123"))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void adminCanListUnsentMembers() throws Exception {
+        mockMvc.perform(get("/api/v1/visitors/minet/unsent?limit=10")).andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "CONTACT_CENTER")
+    void nonAdminCannotListUnsentMembers() throws Exception {
+        mockMvc.perform(get("/api/v1/visitors/minet/unsent?limit=10")).andExpect(status().isForbidden());
+    }
 }

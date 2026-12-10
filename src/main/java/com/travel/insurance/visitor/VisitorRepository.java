@@ -25,6 +25,8 @@ public interface VisitorRepository extends JpaRepository<Visitor, UUID>, JpaSpec
 
     Optional<Visitor> findByCertificateSerialNumber(String certificateSerialNumber);
 
+    List<Visitor> findBySentToMinetFalseOrderByCreatedDateAsc(Pageable pageable);
+
     Optional<Visitor> findFirstByEmailHashOrderByCreatedDateDesc(String emailHash);
 
     List<Visitor> findByVisitorStatusAndActivationEmailSentAtIsNullAndCreatedDateBetween(

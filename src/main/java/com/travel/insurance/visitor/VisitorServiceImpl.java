@@ -234,6 +234,14 @@ public class VisitorServiceImpl implements VisitorService {
 
     @Override
     @Transactional(readOnly = true)
+    public List<VisitorResponse> listNotSentToMinet(int limit) {
+        return visitorRepository.findBySentToMinetFalseOrderByCreatedDateAsc(PageRequest.of(0, limit)).stream()
+                .map(visitorMapper::toResponse)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public VisitorResponse getByCertificateSerialNumber(String certificateSerialNumber) {
         String certificate = certificateSerialNumber == null ? "" : certificateSerialNumber.trim();
         return visitorRepository.findByCertificateSerialNumber(certificate)

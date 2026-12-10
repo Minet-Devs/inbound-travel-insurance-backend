@@ -2252,6 +2252,10 @@ Every claim created by converting a pre-authorization is pushed to Minet's inbou
   Minet member shape: `memberNumber` (passport), `firstName`, `lastName`, `otherNames`, `gender`, `dateOfBirth`,
   `dateJoined`, `emailAddress`, `primaryPhoneNumber`, `residenceCountry` (same mapping as the visitor sync and
   Excel export, via `VisitorService.getByCertificateSerialNumber`). Unknown certificate `404`.
+- **Unsent members:** `GET /api/v1/visitors/minet/unsent?limit=N` (`ADMIN` only, `@PreAuthorize`) returns a JSON
+  array of up to `N` visitors with `sent_to_minet = false`, oldest `created_date` first, each in the same Minet
+  member shape as the member lookup. `limit` is required and must be at least 1 (`400` otherwise). Read-only: it
+  does not set the flag, so the same members are returned until they are marked as sent.
 - **Status webhook:** `POST /api/v1/webhooks/minet/claim-status` (`ADMIN` role via the normal Bearer JWT,
   `@PreAuthorize`) receives Minet's status events (`MinetClaimStatusUpdateRequest`: `eventId`,
   `inboundClaimReference`, `claimId`, `claimNumber`, `previousStatus`, `status`, `changedAt`, `comments[]`; unknown

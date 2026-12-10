@@ -6,7 +6,10 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/visitors")
@@ -26,5 +29,12 @@ public class MinetController {
     @PreAuthorize("hasRole('ADMIN')")
     public MinetVisitorRequest memberByCertificate(@PathVariable String certificateNumber) {
         return minetVisitorSyncService.getMemberByCertificateNumber(certificateNumber);
+    }
+
+    /** Returns up to {@code limit} members not yet sent to Minet, oldest first. */
+    @GetMapping("/minet/unsent")
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<MinetVisitorRequest> unsentMembers(@RequestParam int limit) {
+        return minetVisitorSyncService.listUnsentMembers(limit);
     }
 }
