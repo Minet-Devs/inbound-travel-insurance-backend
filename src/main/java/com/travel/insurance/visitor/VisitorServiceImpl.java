@@ -141,11 +141,11 @@ public class VisitorServiceImpl implements VisitorService {
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public List<VisitorResponse> listNotSentToMinet(int limit) {
-        return visitorRepository.findBySentToMinetFalseOrderByCreatedDateAsc(PageRequest.of(0, limit)).stream()
-                .map(visitorMapper::toResponse)
-                .toList();
+    @Transactional
+    public List<VisitorResponse> takeNotSentToMinet(int limit) {
+        List<Visitor> visitors = visitorRepository.findBySentToMinetFalseOrderByCreatedDateAsc(PageRequest.of(0, limit));
+        visitors.forEach(visitor -> visitor.setSentToMinet(true));
+        return visitors.stream().map(visitorMapper::toResponse).toList();
     }
 
     @Override
