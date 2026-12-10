@@ -99,6 +99,71 @@ class VisitorBenefitServiceImplTest {
     }
 
     @Test
+    void provisionByPassportCreatesOnlyMissingCatalogBenefitsAndPublishesEvent() {
+        visitor.setId(visitorId);
+        visitor.setVisitorStatus(com.travel.insurance.visitor.VisitorStatus.ACTIVE);
+        UUID missingBenefitId = UUID.randomUUID();
+        VisitorBenefit existing = new VisitorBenefit();
+        existing.setVisitorId(visitorId);
+        existing.setBenefitId(benefitId);
+        existing.setLimitAmount(new BigDecimal("500.00"));
+        when(visitorService.getEntityByPassportNumber("P1234567")).thenReturn(visitor);
+        when(visitorBenefitRepository.findAllByVisitorId(visitorId)).thenReturn(List.of(existing));
+        when(benefitService.listAll()).thenReturn(List.of(
+                new com.travel.insurance.benefit.dto.BenefitResponse(benefitId, "Medical", new BigDecimal("500.00"),
+                        java.time.Instant.now(), java.time.Instant.now()),
+                new com.travel.insurance.benefit.dto.BenefitResponse(missingBenefitId, "Repatriation",
+                        new BigDecimal("100.00"), java.time.Instant.now(), java.time.Instant.now())));
+        when(visitorBenefitRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        List<VisitorBenefitResponse> responses =
+                visitorBenefitService.provisionMissingCatalogBenefitsByPassportNumber("P1234567");
+
+        org.mockito.ArgumentCaptor<List<VisitorBenefit>> saved = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(visitorBenefitRepository).saveAll(saved.capture());
+        assertThat(saved.getValue()).singleElement().satisfies(vb -> {
+            assertThat(vb.getVisitorId()).isEqualTo(visitorId);
+            assertThat(vb.getBenefitId()).isEqualTo(missingBenefitId);
+            assertThat(vb.getLimitAmount()).isEqualByComparingTo("100.00");
+            assertThat(vb.getStatus()).isEqualTo(com.travel.insurance.visitor.VisitorStatus.ACTIVE);
+        });
+        assertThat(responses).extracting(VisitorBenefitResponse::benefitId)
+                .containsExactlyInAnyOrder(benefitId, missingBenefitId);
+        verify(eventPublisher).publishEvent(new VisitorBenefitAssignedEvent(visitorId));
+    }
+
+    @Test
+    void provisionByPassportIsNoOpWhenVisitorAlreadyHoldsEveryCatalogBenefit() {
+        visitor.setId(visitorId);
+        VisitorBenefit existing = new VisitorBenefit();
+        existing.setVisitorId(visitorId);
+        existing.setBenefitId(benefitId);
+        existing.setLimitAmount(new BigDecimal("500.00"));
+        when(visitorService.getEntityByPassportNumber("P1234567")).thenReturn(visitor);
+        when(visitorBenefitRepository.findAllByVisitorId(visitorId)).thenReturn(List.of(existing));
+        when(benefitService.listAll()).thenReturn(List.of(
+                new com.travel.insurance.benefit.dto.BenefitResponse(benefitId, "Medical", new BigDecimal("500.00"),
+                        java.time.Instant.now(), java.time.Instant.now())));
+
+        List<VisitorBenefitResponse> responses =
+                visitorBenefitService.provisionMissingCatalogBenefitsByPassportNumber("P1234567");
+
+        assertThat(responses).extracting(VisitorBenefitResponse::benefitId).containsExactly(benefitId);
+        verify(visitorBenefitRepository, never()).saveAll(any());
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void provisionByPassportPropagatesNotFoundForUnknownPassport() {
+        when(visitorService.getEntityByPassportNumber("UNKNOWN"))
+                .thenThrow(new com.travel.insurance.common.exception.ResourceNotFoundException("Visitor", "UNKNOWN"));
+
+        assertThatThrownBy(() -> visitorBenefitService.provisionMissingCatalogBenefitsByPassportNumber("UNKNOWN"))
+                .isInstanceOf(com.travel.insurance.common.exception.ResourceNotFoundException.class);
+        verify(visitorBenefitRepository, never()).saveAll(any());
+    }
+
+    @Test
     void createSnapshotsLimitFromBenefitWhenNotProvided() {
         when(visitorService.getEntityById(visitorId)).thenReturn(visitor);
         when(benefitService.getEntityById(benefitId)).thenReturn(benefit);
