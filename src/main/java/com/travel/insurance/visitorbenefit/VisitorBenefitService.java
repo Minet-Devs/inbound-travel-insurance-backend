@@ -21,6 +21,14 @@ public interface VisitorBenefitService {
      */
     void provisionCatalogBenefits(Collection<UUID> visitorIds);
 
+    /**
+     * Assigns every global catalog benefit the visitor with this passport number does not already hold
+     * (at the catalog limit and the visitor's status) and returns all of the visitor's benefits. Publishes a
+     * {@code VisitorBenefitAssignedEvent} only when at least one benefit was created. Idempotent; throws
+     * {@code ResourceNotFoundException} when no visitor has the passport number.
+     */
+    List<VisitorBenefitResponse> provisionMissingCatalogBenefitsByPassportNumber(String passportNumber);
+
     VisitorBenefitResponse getById(UUID id);
 
     Page<VisitorBenefitResponse> list(UUID visitorId, Pageable pageable);
