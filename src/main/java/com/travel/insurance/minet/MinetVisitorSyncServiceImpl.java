@@ -77,8 +77,21 @@ public class MinetVisitorSyncServiceImpl implements MinetVisitorSyncService {
     }
 
     @Override
+    public List<MinetVisitorRequest> listUnsentMembers(int limit) {
+        if (limit < 1) {
+            throw new IllegalArgumentException("limit must be at least 1");
+        }
+        return visitorService.listNotSentToMinet(limit).stream()
+                .map(MinetVisitorSyncServiceImpl::toMember)
+                .toList();
+    }
+
+    @Override
     public MinetVisitorRequest getMemberByCertificateNumber(String certificateNumber) {
-        VisitorResponse v = visitorService.getByCertificateSerialNumber(certificateNumber);
+        return toMember(visitorService.getByCertificateSerialNumber(certificateNumber));
+    }
+
+    private static MinetVisitorRequest toMember(VisitorResponse v) {
         return MinetVisitorRequest.of(v.passportNumber(), v.fullName(), v.gender(), v.dateOfBirth(),
                 v.dateIn(), v.email(), v.phoneNumber(), v.nationality());
     }

@@ -9,6 +9,7 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.Mockito.when;
@@ -98,5 +99,29 @@ class MinetControllerTest {
 
         mockMvc.perform(post("/api/v1/visitors/minet-sync/A1").with(csrf()))
                 .andExpect(status().isBadGateway());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void unsentReturnsMemberList() throws Exception {
+        when(minetVisitorSyncService.listUnsentMembers(1000))
+                .thenReturn(List.of(new MinetVisitorRequest("A1234567", "Anna", "Smith", null, "FEMALE",
+                        java.time.LocalDate.of(1994, 7, 1), java.time.LocalDate.of(2026, 11, 6),
+                        "a@example.com", "+254700000000", "IND")));
+
+        mockMvc.perform(get("/api/v1/visitors/minet/unsent").param("limit", "1000"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].memberNumber").value("A1234567"))
+                .andExpect(jsonPath("$[0].dateJoined").value("2026-11-06"));
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void unsentWithInvalidLimitReturns400() throws Exception {
+        when(minetVisitorSyncService.listUnsentMembers(0))
+                .thenThrow(new IllegalArgumentException("limit must be at least 1"));
+
+        mockMvc.perform(get("/api/v1/visitors/minet/unsent").param("limit", "0"))
+                .andExpect(status().isBadRequest());
     }
 }

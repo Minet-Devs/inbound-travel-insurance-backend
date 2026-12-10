@@ -387,6 +387,16 @@ class VisitorServiceImplTest {
     }
 
     @Test
+    void listNotSentToMinetAsksForTheOldestUpToTheLimit() {
+        when(visitorRepository.findBySentToMinetFalseOrderByCreatedDateAsc(
+                org.springframework.data.domain.PageRequest.of(0, 1000)))
+                .thenReturn(java.util.List.of(visitorMapper.toEntity(request)));
+
+        assertThat(visitorService.listNotSentToMinet(1000))
+                .extracting(VisitorResponse::fullName).containsExactly("Jane Traveler");
+    }
+
+    @Test
     void getByCertificateSerialNumberThrowsWhenUnknown() {
         when(visitorRepository.findByCertificateSerialNumber("NOPE")).thenReturn(Optional.empty());
 
