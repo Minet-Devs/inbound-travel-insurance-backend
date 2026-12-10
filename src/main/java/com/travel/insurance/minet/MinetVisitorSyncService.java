@@ -23,8 +23,8 @@ public interface MinetVisitorSyncService {
 
     /**
      * Up to {@code limit} members not yet sent to Minet, oldest first, in the Minet member shape.
-     * Read-only: does not change {@code sent_to_minet}. Throws {@code IllegalArgumentException} when
-     * {@code limit} is less than 1.
+     * Every member returned is flagged {@code sent_to_minet = true}. Throws
+     * {@code IllegalArgumentException} when {@code limit} is less than 1.
      */
     List<MinetVisitorRequest> listUnsentMembers(int limit);
 

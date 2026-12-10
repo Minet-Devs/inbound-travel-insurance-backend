@@ -387,13 +387,15 @@ class VisitorServiceImplTest {
     }
 
     @Test
-    void listNotSentToMinetAsksForTheOldestUpToTheLimit() {
+    void takeNotSentToMinetReturnsTheOldestUpToTheLimitAndMarksThemSent() {
+        Visitor unsent = visitorMapper.toEntity(request);
         when(visitorRepository.findBySentToMinetFalseOrderByCreatedDateAsc(
                 org.springframework.data.domain.PageRequest.of(0, 1000)))
-                .thenReturn(java.util.List.of(visitorMapper.toEntity(request)));
+                .thenReturn(java.util.List.of(unsent));
 
-        assertThat(visitorService.listNotSentToMinet(1000))
+        assertThat(visitorService.takeNotSentToMinet(1000))
                 .extracting(VisitorResponse::fullName).containsExactly("Jane Traveler");
+        assertThat(unsent.isSentToMinet()).isTrue();
     }
 
     @Test

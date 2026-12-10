@@ -199,11 +199,10 @@ class MinetVisitorSyncServiceImplTest {
         VisitorResponse v = new VisitorResponse(visitorId, null, null, "Anna Smith", "A1", null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, Instant.now(), Instant.now());
-        when(visitorService.listNotSentToMinet(1000)).thenReturn(java.util.List.of(v));
+        when(visitorService.takeNotSentToMinet(1000)).thenReturn(java.util.List.of(v));
 
         assertThat(service.listUnsentMembers(1000))
                 .extracting(MinetVisitorRequest::memberNumber).containsExactly("A1");
-        verify(visitorService, never()).markSentToMinet(any());
     }
 
     @Test
