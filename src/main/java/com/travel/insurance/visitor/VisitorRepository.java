@@ -1,9 +1,11 @@
 package com.travel.insurance.visitor;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -25,6 +27,8 @@ public interface VisitorRepository extends JpaRepository<Visitor, UUID>, JpaSpec
 
     Optional<Visitor> findByCertificateSerialNumber(String certificateSerialNumber);
 
+    /** Row-locked so that two concurrent callers can never take the same visitor. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<Visitor> findBySentToMinetFalseOrderByCreatedDateAsc(Pageable pageable);
 
     Optional<Visitor> findFirstByEmailHashOrderByCreatedDateDesc(String emailHash);
