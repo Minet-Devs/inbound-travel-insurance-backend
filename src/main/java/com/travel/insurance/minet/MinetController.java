@@ -41,7 +41,7 @@ public class MinetController {
         return minetVisitorSyncService.getMemberByCertificateNumber(certificateNumber);
     }
 
-    /** Returns up to {@code limit} members not yet sent to Minet, oldest first. */
+    /** Returns up to {@code limit} members not yet sent to Minet, oldest first, and marks them as sent. */
     @GetMapping("/minet/unsent")
     @PreAuthorize("hasRole('ADMIN')")
     public List<MinetVisitorRequest> unsentMembers(@RequestParam int limit) {

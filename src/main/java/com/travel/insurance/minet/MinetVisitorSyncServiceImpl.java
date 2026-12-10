@@ -60,7 +60,7 @@ public class MinetVisitorSyncServiceImpl implements MinetVisitorSyncService {
         if (limit < 1) {
             throw new IllegalArgumentException("limit must be at least 1");
         }
-        return visitorService.listNotSentToMinet(limit).stream()
+        return visitorService.takeNotSentToMinet(limit).stream()
                 .map(MinetVisitorSyncServiceImpl::toMember)
                 .toList();
     }

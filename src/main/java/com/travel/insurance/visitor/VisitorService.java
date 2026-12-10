@@ -53,8 +53,11 @@ public interface VisitorService {
     /** Looks a visitor up by certificate serial number; {@code ResourceNotFoundException} when unknown. */
     VisitorResponse getByCertificateSerialNumber(String certificateSerialNumber);
 
-    /** Up to {@code limit} visitors not yet sent to Minet, oldest first. */
-    List<VisitorResponse> listNotSentToMinet(int limit);
+    /**
+     * Up to {@code limit} visitors not yet sent to Minet, oldest first, flagging each one
+     * {@code sent_to_minet = true} in the same transaction so the next call returns the next batch.
+     */
+    List<VisitorResponse> takeNotSentToMinet(int limit);
 
     /** Exact passport match via the blind index; empty when no visitor has it. */
     Optional<UUID> findIdByPassportNumber(String passportNumber);
