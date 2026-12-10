@@ -26,6 +26,13 @@ public interface MinetVisitorSyncService {
     MinetSyncResponse syncByPassportNumber(String passportNumber);
 
     /**
+     * Up to {@code limit} members not yet sent to Minet, oldest first, in the Minet member shape.
+     * Read-only: does not change {@code sent_to_minet}. Throws {@code IllegalArgumentException} when
+     * {@code limit} is less than 1.
+     */
+    List<MinetVisitorRequest> listUnsentMembers(int limit);
+
+    /**
      * The member (visitor) with this certificate serial number, in the Minet member shape. Throws
      * {@code ResourceNotFoundException} for an unknown certificate number.
      */

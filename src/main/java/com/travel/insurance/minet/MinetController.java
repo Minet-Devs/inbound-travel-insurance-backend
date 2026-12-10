@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -38,6 +39,13 @@ public class MinetController {
     @PreAuthorize("hasRole('ADMIN')")
     public MinetVisitorRequest memberByCertificate(@PathVariable String certificateNumber) {
         return minetVisitorSyncService.getMemberByCertificateNumber(certificateNumber);
+    }
+
+    /** Returns up to {@code limit} members not yet sent to Minet, oldest first. */
+    @GetMapping("/minet/unsent")
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<MinetVisitorRequest> unsentMembers(@RequestParam int limit) {
+        return minetVisitorSyncService.listUnsentMembers(limit);
     }
 
     @GetMapping("/export/minet-excel")
