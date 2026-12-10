@@ -872,6 +872,15 @@ Policy
   The listener skips benefits already
   assigned to the visitor, so it is idempotent. Further benefits can still be
   attached explicitly via the `VisitorBenefit` endpoints.
+- Visitors created without benefits (e.g. via bulk upload) can be backfilled
+  one at a time with `POST /api/v1/visitor-benefits/by-passport?passportNumber=…`
+  (`VisitorBenefitService.provisionMissingCatalogBenefitsByPassportNumber`). It
+  resolves the visitor through `VisitorService.getEntityByPassportNumber`
+  (404 if unknown), creates a `VisitorBenefit` for every catalog benefit the
+  visitor does not already hold (catalog `limitAmount`, visitor's status), and
+  returns `200` with all of the visitor's benefits. It is idempotent; when at
+  least one benefit was created it publishes a `VisitorBenefitAssignedEvent`,
+  so an `ACTIVE` visitor who was never emailed gets the activation email.
 - A **VisitorBenefit** assigns a global catalog benefit to a visitor. It
   carries `visitorId`, `benefitId`, and its own `limitAmount` — snapshotted
   from the `Benefit` at assignment time unless an explicit limit is supplied —

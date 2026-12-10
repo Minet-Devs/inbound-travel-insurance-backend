@@ -34,6 +34,14 @@ public class VisitorBenefitController {
         return ResponseEntity.status(HttpStatus.CREATED).body(visitorBenefitService.create(request));
     }
 
+    /** Creates the catalog benefits the visitor does not yet hold; returns all of the visitor's benefits. */
+    @PostMapping("/by-passport")
+    public ResponseEntity<List<VisitorBenefitResponse>> provisionByPassportNumber(
+            @RequestParam String passportNumber) {
+        return ResponseEntity.ok(
+                visitorBenefitService.provisionMissingCatalogBenefitsByPassportNumber(passportNumber));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<VisitorBenefitResponse> getById(@PathVariable UUID id) {
         return ResponseEntity.ok(visitorBenefitService.getById(id));

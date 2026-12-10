@@ -85,6 +85,34 @@ public class VisitorBenefitServiceImpl implements VisitorBenefitService {
     }
 
     @Override
+    public List<VisitorBenefitResponse> provisionMissingCatalogBenefitsByPassportNumber(String passportNumber) {
+        Visitor visitor = visitorService.getEntityByPassportNumber(passportNumber);
+        UUID visitorId = visitor.getId();
+        List<VisitorBenefit> existing = visitorBenefitRepository.findAllByVisitorId(visitorId);
+        Set<UUID> assignedBenefitIds = existing.stream()
+                .map(VisitorBenefit::getBenefitId)
+                .collect(Collectors.toSet());
+        List<VisitorBenefit> toSave = new ArrayList<>();
+        for (BenefitResponse benefit : benefitService.listAll()) {
+            if (assignedBenefitIds.contains(benefit.id())) {
+                continue;
+            }
+            VisitorBenefit visitorBenefit = new VisitorBenefit();
+            visitorBenefit.setVisitorId(visitorId);
+            visitorBenefit.setBenefitId(benefit.id());
+            visitorBenefit.setLimitAmount(benefit.limitAmount());
+            visitorBenefit.setStatus(visitor.getVisitorStatus());
+            toSave.add(visitorBenefit);
+        }
+        List<VisitorBenefit> all = new ArrayList<>(existing);
+        if (!toSave.isEmpty()) {
+            all.addAll(visitorBenefitRepository.saveAll(toSave));
+            eventPublisher.publishEvent(new VisitorBenefitAssignedEvent(visitorId));
+        }
+        return toResponses(all);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public VisitorBenefitResponse getById(UUID id) {
         return toResponses(List.of(getEntityById(id))).getFirst();
