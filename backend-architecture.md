@@ -850,6 +850,15 @@ Policy
   The listener skips benefits already
   assigned to the visitor, so it is idempotent. Further benefits can still be
   attached explicitly via the `VisitorBenefit` endpoints.
+- Visitors created without benefits (e.g. via bulk upload) can be backfilled
+  one at a time with `POST /api/v1/visitor-benefits/by-passport?passportNumber=…`
+  (`VisitorBenefitService.provisionMissingCatalogBenefitsByPassportNumber`). It
+  resolves the visitor through `VisitorService.getEntityByPassportNumber`
+  (404 if unknown), creates a `VisitorBenefit` for every catalog benefit the
+  visitor does not already hold (catalog `limitAmount`, visitor's status), and
+  returns `200` with all of the visitor's benefits. It is idempotent; when at
+  least one benefit was created it publishes a `VisitorBenefitAssignedEvent`,
+  so an `ACTIVE` visitor who was never emailed gets the activation email.
 - A **VisitorBenefit** assigns a global catalog benefit to a visitor. It
   carries `visitorId`, `benefitId`, and its own `limitAmount` — snapshotted
   from the `Benefit` at assignment time unless an explicit limit is supplied —
@@ -1877,8 +1886,12 @@ and the email goes out without it.
 - **Certificate + receipt download:** `GET /api/v1/visitors/{id}/policy-documents`
   (`PolicyDocumentController` → `VisitorActivatedNotificationListener.generateCertificateAndReceiptPdf`)
   returns `application/pdf`: the policy certificate merged with the premium receipt — the same
-  document attached to the activation email. Works for any visitor status; `404` unknown visitor;
-  `409` if the benefit schedule is incomplete. Sends no email and changes no state.
+  document attached to the activation email. Works for any visitor status; `404` unknown visitor.
+  The certificate must list every catalog benefit: a visitor missing some is first given them
+  (`VisitorBenefitService.provisionMissingCatalogBenefits`, the same logic as
+  `POST /api/v1/visitor-benefits/by-passport`, which publishes `VisitorBenefitAssignedEvent` so a
+  held-back activation email may go out). `409` only if the schedule is still incomplete afterwards
+  (e.g. an empty benefit catalog). Sends no email itself.
 - **Policy wording download:** `GET /api/v1/visitors/{id}/policy-document`
   (`PolicyDocumentController` → `generatePolicyWordingPdf`) returns `application/pdf`: the
   `Inbound-Travel-Health-Policy-Document.pdf` wording, insurer-branded with the policy agreement
