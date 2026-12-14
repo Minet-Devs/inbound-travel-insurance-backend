@@ -86,7 +86,15 @@ public class VisitorBenefitServiceImpl implements VisitorBenefitService {
 
     @Override
     public List<VisitorBenefitResponse> provisionMissingCatalogBenefitsByPassportNumber(String passportNumber) {
-        Visitor visitor = visitorService.getEntityByPassportNumber(passportNumber);
+        return provisionMissingCatalogBenefits(visitorService.getEntityByPassportNumber(passportNumber));
+    }
+
+    @Override
+    public List<VisitorBenefitResponse> provisionMissingCatalogBenefits(UUID visitorId) {
+        return provisionMissingCatalogBenefits(visitorService.getEntityById(visitorId));
+    }
+
+    private List<VisitorBenefitResponse> provisionMissingCatalogBenefits(Visitor visitor) {
         UUID visitorId = visitor.getId();
         List<VisitorBenefit> existing = visitorBenefitRepository.findAllByVisitorId(visitorId);
         Set<UUID> assignedBenefitIds = existing.stream()

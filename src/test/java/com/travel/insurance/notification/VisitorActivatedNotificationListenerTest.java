@@ -466,6 +466,28 @@ class VisitorActivatedNotificationListenerTest {
     }
 
     @Test
+    void generateCertificateAndReceiptPdfAssignsMissingBenefitsThenGeneratesTheCertificate() {
+        stubFullSend();
+        when(visitorBenefitService.listAllByVisitor(visitorId)).thenReturn(List.of());
+        when(visitorBenefitService.provisionMissingCatalogBenefits(visitorId)).thenReturn(sampleBenefits());
+        byte[] merged = "%PDF-MERGED".getBytes();
+        when(renderer.mergePdfs(any(), any())).thenReturn(merged);
+
+        assertThat(listener.generateCertificateAndReceiptPdf(visitorId)).isEqualTo(merged);
+        verify(visitorBenefitService).provisionMissingCatalogBenefits(visitorId);
+    }
+
+    @Test
+    void generateCertificateAndReceiptPdfDoesNotProvisionWhenScheduleIsComplete() {
+        stubFullSend();
+        when(renderer.mergePdfs(any(), any())).thenReturn("%PDF-MERGED".getBytes());
+
+        listener.generateCertificateAndReceiptPdf(visitorId);
+
+        verify(visitorBenefitService, org.mockito.Mockito.never()).provisionMissingCatalogBenefits(any());
+    }
+
+    @Test
     void generateCertificateAndReceiptPdfFailsWhenBenefitScheduleIncomplete() {
         when(visitorService.getEntityById(visitorId)).thenReturn(sampleVisitor());
         when(policyService.getEntityById(policyId)).thenReturn(samplePolicy());

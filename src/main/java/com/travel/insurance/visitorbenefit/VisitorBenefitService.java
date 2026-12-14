@@ -29,6 +29,9 @@ public interface VisitorBenefitService {
      */
     List<VisitorBenefitResponse> provisionMissingCatalogBenefitsByPassportNumber(String passportNumber);
 
+    /** Same as {@link #provisionMissingCatalogBenefitsByPassportNumber}, for the visitor with this id. */
+    List<VisitorBenefitResponse> provisionMissingCatalogBenefits(UUID visitorId);
+
     VisitorBenefitResponse getById(UUID id);
 
     Page<VisitorBenefitResponse> list(UUID visitorId, Pageable pageable);
