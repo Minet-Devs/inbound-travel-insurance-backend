@@ -1886,8 +1886,12 @@ and the email goes out without it.
 - **Certificate + receipt download:** `GET /api/v1/visitors/{id}/policy-documents`
   (`PolicyDocumentController` → `VisitorActivatedNotificationListener.generateCertificateAndReceiptPdf`)
   returns `application/pdf`: the policy certificate merged with the premium receipt — the same
-  document attached to the activation email. Works for any visitor status; `404` unknown visitor;
-  `409` if the benefit schedule is incomplete. Sends no email and changes no state.
+  document attached to the activation email. Works for any visitor status; `404` unknown visitor.
+  The certificate must list every catalog benefit: a visitor missing some is first given them
+  (`VisitorBenefitService.provisionMissingCatalogBenefits`, the same logic as
+  `POST /api/v1/visitor-benefits/by-passport`, which publishes `VisitorBenefitAssignedEvent` so a
+  held-back activation email may go out). `409` only if the schedule is still incomplete afterwards
+  (e.g. an empty benefit catalog). Sends no email itself.
 - **Policy wording download:** `GET /api/v1/visitors/{id}/policy-document`
   (`PolicyDocumentController` → `generatePolicyWordingPdf`) returns `application/pdf`: the
   `Inbound-Travel-Health-Policy-Document.pdf` wording, insurer-branded with the policy agreement

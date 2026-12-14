@@ -276,13 +276,20 @@ public class VisitorActivatedNotificationListener {
     /**
      * Renders the visitor's policy certificate merged with their premium receipt into one PDF —
      * the same document attached to the activation email. Unlike the email paths this is
-     * available for any visitor status; it fails with {@link IllegalStateException} (→ 409) only
-     * when the benefit schedule is incomplete, since the certificate must list every benefit.
+     * available for any visitor status. A visitor missing catalog benefits is given them first; it fails
+     * with {@link IllegalStateException} (→ 409) only if the schedule is still incomplete afterwards
+     * (e.g. an empty catalog), since the certificate must list every benefit.
      */
     public byte[] generateCertificateAndReceiptPdf(UUID visitorId) {
         Visitor visitor = visitorService.getEntityById(visitorId);
         Policy policy = policyService.getEntityById(visitor.getPolicyId());
         List<VisitorBenefitResponse> visitorBenefits = visitorBenefitService.listAllByVisitor(visitorId);
+        if (!hasEntireCatalog(visitorBenefits)) {
+            // Self-heal: give the visitor any catalog benefit they are missing, then check again.
+            log.warn("Visitor {} is missing catalog benefits; assigning them before generating the certificate",
+                    visitorId);
+            visitorBenefits = visitorBenefitService.provisionMissingCatalogBenefits(visitorId);
+        }
         if (!hasEntireCatalog(visitorBenefits)) {
             throw new IllegalStateException(
                     "Policy certificate cannot be generated: the visitor's benefit schedule is incomplete");

@@ -131,6 +131,30 @@ class VisitorBenefitServiceImplTest {
     }
 
     @Test
+    void provisionByVisitorIdCreatesOnlyMissingCatalogBenefits() {
+        visitor.setId(visitorId);
+        UUID missingBenefitId = UUID.randomUUID();
+        VisitorBenefit existing = new VisitorBenefit();
+        existing.setVisitorId(visitorId);
+        existing.setBenefitId(benefitId);
+        existing.setLimitAmount(new BigDecimal("500.00"));
+        when(visitorService.getEntityById(visitorId)).thenReturn(visitor);
+        when(visitorBenefitRepository.findAllByVisitorId(visitorId)).thenReturn(List.of(existing));
+        when(benefitService.listAll()).thenReturn(List.of(
+                new com.travel.insurance.benefit.dto.BenefitResponse(benefitId, "Medical", new BigDecimal("500.00"),
+                        java.time.Instant.now(), java.time.Instant.now()),
+                new com.travel.insurance.benefit.dto.BenefitResponse(missingBenefitId, "Repatriation",
+                        new BigDecimal("100.00"), java.time.Instant.now(), java.time.Instant.now())));
+        when(visitorBenefitRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        List<VisitorBenefitResponse> responses = visitorBenefitService.provisionMissingCatalogBenefits(visitorId);
+
+        assertThat(responses).extracting(VisitorBenefitResponse::benefitId)
+                .containsExactlyInAnyOrder(benefitId, missingBenefitId);
+        verify(eventPublisher).publishEvent(new VisitorBenefitAssignedEvent(visitorId));
+    }
+
+    @Test
     void provisionByPassportIsNoOpWhenVisitorAlreadyHoldsEveryCatalogBenefit() {
         visitor.setId(visitorId);
         VisitorBenefit existing = new VisitorBenefit();
