@@ -29,7 +29,7 @@ public class MinetController {
     private final MinetVisitorExcelWriter minetVisitorExcelWriter;
 
     @PostMapping("/minet-sync/{passportNumber}")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CONTACT_CENTER')")
     public MinetSyncResponse sync(@PathVariable String passportNumber) {
         return minetVisitorSyncService.syncByPassportNumber(passportNumber);
     }

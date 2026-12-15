@@ -26,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -146,7 +147,7 @@ public class MinetInboundRecordServiceImpl implements MinetInboundRecordService 
 
     /**
      * The provider mapped to the Minet provider id. When several branches share the id, the one whose name
-     * matches the Minet branch (else provider) name; no guessing when that does not single one out.
+     * matches the Minet branch (else provider) name; when that does not single one out, the first by name.
      */
     private UUID resolveProvider(Provider provider) {
         List<ServiceProviderResponse> candidates =
@@ -170,9 +171,16 @@ public class MinetInboundRecordServiceImpl implements MinetInboundRecordService 
                 return named.get(0).id();
             }
         }
-        throw new MinetMatchException(candidates.size() + " service providers share Minet provider "
-                + provider.minetServiceProviderId() + " and none is named "
-                + Optional.ofNullable(provider.branchName()).orElse(provider.name()));
+        // Still ambiguous: take the first in a stable order (name, then id) so the claim/pre-auth is imported
+        // with its Minet reference rather than rejected.
+        ServiceProviderResponse chosen = candidates.stream()
+                .min(Comparator.comparing((ServiceProviderResponse c) -> normalise(c.name()))
+                        .thenComparing(c -> String.valueOf(c.id())))
+                .orElseThrow();
+        log.warn("{} service providers share Minet provider {} and none is named {}; using {} ({})",
+                candidates.size(), provider.minetServiceProviderId(),
+                Optional.ofNullable(provider.branchName()).orElse(provider.name()), chosen.name(), chosen.id());
+        return chosen.id();
     }
 
     /** The visitor's benefit with the same name; the visitor's only benefit when the name matches none. */

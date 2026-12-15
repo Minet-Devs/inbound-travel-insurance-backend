@@ -146,14 +146,18 @@ class MinetInboundRecordServiceImplTest {
     }
 
     @Test
-    void branchesSharingTheMinetIdWithNoNameMatchAreAMatchFailure() {
+    void branchesSharingTheMinetIdWithNoNameMatchUseTheFirstByName() {
+        UUID branchA = UUID.randomUUID();
         when(serviceProviderService.findByMinetServiceProviderId("prov-9")).thenReturn(List.of(
-                provider(providerId, "Branch A"), provider(UUID.randomUUID(), "Branch B")));
+                provider(UUID.randomUUID(), "Branch B"), provider(branchA, "Branch A")));
 
-        assertThatThrownBy(() -> service.importClaim(claim("DC", "Outpatient",
-                new MinetInboundRecordRequests.Provider("prov-9", "Other", null), null)))
-                .isInstanceOf(MinetMatchException.class)
-                .hasMessageContaining("2 service providers share Minet provider prov-9");
+        service.importClaim(claim("DC", "Outpatient",
+                new MinetInboundRecordRequests.Provider("prov-9", "Other", null), null));
+
+        ArgumentCaptor<MinetClaimImport> captor = ArgumentCaptor.forClass(MinetClaimImport.class);
+        verify(claimService).importFromMinet(captor.capture());
+        assertThat(captor.getValue().serviceProviderId()).isEqualTo(branchA);
+        assertThat(captor.getValue().minetClaimId()).isNotBlank();
     }
 
     @Test
