@@ -1,5 +1,6 @@
 package com.travel.insurance.preauthorization;
 
+import com.travel.insurance.common.domain.MinetCaptureType;
 import com.travel.insurance.benefit.Benefit;
 import com.travel.insurance.icd11.Icd11Code;
 import com.travel.insurance.preauthorization.dto.PreauthorizationEnhancementResponse;
@@ -90,7 +91,8 @@ public class PreauthorizationMapper {
                 preauthorization.getDischargeDate(),
                 preauthorization.getExchangeRate(),
                 preauthorization.getApprovedAmountInDollars(),
-                enhancements
+                enhancements,
+                MinetCaptureType.channel(preauthorization.getMinetPreauthType())
         );
     }
 

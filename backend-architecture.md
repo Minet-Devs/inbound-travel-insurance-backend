@@ -3242,3 +3242,24 @@ where Spring Boot's dependency management does not provide one.
     </dependency>
 </dependencies>
 ```
+## Request actor and DIRECT/PROXY submission channel
+
+The Minet provider portal calls this API as one shared service account and, on every `POST`/`PUT`/`PATCH`, adds an
+`actor` object `{ username, providerUserId, inboundUserId }` (any field may be `""`) — a top-level JSON property, or a
+multipart part named `actor` (JSON, with or without a filename) on the document uploads.
+
+- **Capture** (`common/actor`): `ActorCaptureFilter` reads the top-level `actor` of JSON write bodies into a request
+  attribute and replays the body untouched; `ActorAuditInterceptor.preHandle` does the same for the multipart part.
+  An `actor` that is a JSON object counts as present even if its fields are empty; `null`/missing/non-object does not.
+  Unknown JSON properties are already ignored by Spring Boot's default Jackson config, so DTOs are unchanged.
+  `ActorContext.current()` exposes it to services.
+- **Audit:** every write that returns `< 400` and carried an actor adds a row to `actor_audit` (method, URI, matched
+  pattern, status, the three actor fields, the token's principal, time). Recording never fails the request. The actor is
+  client-supplied: it is for attribution and classification only, never authorisation (the token still decides).
+- **Channel:** `POST /preauthorizations`, `POST /claims` and `POST /claims/from-preauthorization/{id}` store
+  `MinetCaptureType.DC` when an actor was present, else `PROXY`, in the existing `minetPreauthType` / `minetClaimType`
+  columns, set once at creation. Records from Minet imports keep the type Minet sent; records from before this
+  change have no value and read as PROXY.
+- **API:** `PreauthorizationResponse` and `ClaimResponse` have `submissionChannel` (`DIRECT` for `DC`, else `PROXY`).
+  The claim and pre-authorization list, summary and export filters take `submissionChannel=DIRECT|PROXY`
+  (`SubmissionChannel`; PROXY also matches records with no value).

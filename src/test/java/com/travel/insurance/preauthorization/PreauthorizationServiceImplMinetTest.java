@@ -1,5 +1,6 @@
 package com.travel.insurance.preauthorization;
 
+import com.travel.insurance.common.actor.ActorContext;
 import com.travel.insurance.minet.MinetPreauthOutbox;
 import com.travel.insurance.benefit.BenefitService;
 import com.travel.insurance.common.domain.MinetCaptureType;
@@ -87,7 +88,7 @@ class PreauthorizationServiceImplMinetTest {
                 preauthorizationRepository, preauthorizationEnhancementRepository, preauthorizationItemRepository,
                 new PreauthorizationMapper(), policyService, benefitService, visitorService, icd11CodeService,
                 serviceProviderService, insurerService, medicalServiceService, eventPublisher,
-                currencyConversionService, minetPreauthOutbox);
+                currencyConversionService, minetPreauthOutbox, new ActorContext());
         Visitor visitor = new Visitor();
         visitor.setId(visitorId);
         visitor.setPolicyId(policyId);

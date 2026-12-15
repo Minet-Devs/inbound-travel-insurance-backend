@@ -45,6 +45,8 @@ public record ClaimResponse(
         VisitType visitType,
         boolean sentToMinet,
         Instant statusChangedAt,
-        String statusComments
+        String statusComments,
+        /** DIRECT when raised by the facility in the Minet provider portal, otherwise PROXY. */
+        String submissionChannel
 ) {
 }

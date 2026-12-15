@@ -1,5 +1,7 @@
 package com.travel.insurance.claim;
 
+import com.travel.insurance.common.domain.MinetCaptureType;
+import com.travel.insurance.common.actor.ActorContext;
 import com.travel.insurance.benefit.BenefitService;
 import com.travel.insurance.claim.dto.AttachInvoiceRequest;
 import com.travel.insurance.claim.dto.ClaimDashboardSummary;
@@ -118,6 +120,7 @@ public class ClaimServiceImpl implements ClaimService {
     private final EventPublisher eventPublisher;
     private final PreauthorizationService preauthorizationService;
     private final ApplicationEventPublisher applicationEventPublisher;
+    private final ActorContext actorContext;
 
     @Override
     public ClaimResponse create(ClaimRequest request) {
@@ -136,6 +139,7 @@ public class ClaimServiceImpl implements ClaimService {
             throw new IllegalArgumentException("procedureIds are required");
         }
         claim.setStatus(ClaimStatus.OPEN);
+        claim.setMinetClaimType(actorContext.captureType());
         claim.setInsurerId(insurerId);
         applyBaseConversion(claim);
         claim = claimRepository.save(claim);
@@ -210,6 +214,7 @@ public class ClaimServiceImpl implements ClaimService {
             claim.getDiagnosisIds().add(preauth.icd11CodeId());
         }
         claim.setStatus(ClaimStatus.OPEN);
+        claim.setMinetClaimType(actorContext.captureType());
         applyBaseConversion(claim);
         claim = claimRepository.save(claim);
 
@@ -409,6 +414,9 @@ public class ClaimServiceImpl implements ClaimService {
         }
         if (criteria.minAmountBase() != null || criteria.maxAmountBase() != null) {
             specs.add(ClaimSpecifications.amountBaseBetween(criteria.minAmountBase(), criteria.maxAmountBase()));
+        }
+        if (criteria.submissionChannel() != null) {
+            specs.add(criteria.submissionChannel().on("minetClaimType"));
         }
         if (criteria.sentToMinet() != null) {
             specs.add(ClaimSpecifications.sentToMinet(criteria.sentToMinet()));
@@ -1080,7 +1088,8 @@ public class ClaimServiceImpl implements ClaimService {
                 claim.getVisitType(),
                 claim.isSentToMinet(),
                 claim.getStatusChangedAt(),
-                claim.getStatusComments()
+                claim.getStatusComments(),
+                MinetCaptureType.channel(claim.getMinetClaimType())
         );
     }
 
