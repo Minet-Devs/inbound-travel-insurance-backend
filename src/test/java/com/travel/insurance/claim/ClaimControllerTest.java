@@ -1,5 +1,6 @@
 package com.travel.insurance.claim;
 
+import com.travel.insurance.common.domain.SubmissionChannel;
 import com.travel.insurance.common.domain.VisitType;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.travel.insurance.auth.JwtTokenProvider;
@@ -80,7 +81,7 @@ class ClaimControllerTest {
                 new BigDecimal("0.0077"), "USD", LocalDateTime.now(), null, "Hospital stay",
                 "Paracetamol 500mg twice daily",
                 List.of(), List.of(), List.of(),
-                Set.of(documentId), null, ClaimStatus.SUBMITTED, Instant.now(), Instant.now(), VisitType.OUTPATIENT, false, null, null);
+                Set.of(documentId), null, ClaimStatus.SUBMITTED, Instant.now(), Instant.now(), VisitType.OUTPATIENT, false, null, null, null);
     }
 
     private ClaimRequest sampleRequest() {
@@ -172,6 +173,7 @@ class ClaimControllerTest {
                         .param("maxAmountBase", "500")
                         .param("sentToMinet", "false")
                         .param("flags", "NO_PREAUTH,OUTSIDE_STAY")
+                        .param("submissionChannel", "DIRECT")
                         .param("sort", "claimedAmountBase,asc"))
                 .andExpect(status().isOk());
 
@@ -179,7 +181,8 @@ class ClaimControllerTest {
                 eq(new ClaimSearchCriteria(ClaimStatus.UNDER_REVIEW, "INV-77", LocalDate.of(2026, 10, 1),
                         LocalDate.of(2026, 10, 31), List.of(benefitA, benefitB), List.of(providerId), true,
                         List.of(insurer), new BigDecimal("10.5"), new BigDecimal("500"), false,
-                        List.of(ClaimAttentionFlag.NO_PREAUTH, ClaimAttentionFlag.OUTSIDE_STAY))),
+                        List.of(ClaimAttentionFlag.NO_PREAUTH, ClaimAttentionFlag.OUTSIDE_STAY),
+                        SubmissionChannel.DIRECT)),
                 argThat(pageable -> pageable.getSort().equals(Sort.by(Sort.Direction.ASC, "claimedAmountBase"))));
     }
 

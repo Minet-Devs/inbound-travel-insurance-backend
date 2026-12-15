@@ -1,5 +1,7 @@
 package com.travel.insurance.preauthorization;
 
+import com.travel.insurance.common.domain.MinetCaptureType;
+import com.travel.insurance.common.actor.ActorContext;
 import com.travel.insurance.benefit.Benefit;
 import com.travel.insurance.benefit.BenefitService;
 import com.travel.insurance.common.exception.ExchangeRateUnavailableException;
@@ -109,6 +111,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
     private final EventPublisher eventPublisher;
     private final CurrencyConversionService currencyConversionService;
     private final MinetPreauthOutbox minetPreauthOutbox;
+    private final ActorContext actorContext;
 
     @Override
     public PreauthorizationResponse create(PreauthorizationRequest request) {
@@ -122,6 +125,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         }
         Preauthorization preauthorization = preauthorizationMapper.toEntity(request);
         preauthorization.setInsurerId(policy.getInsurerId());
+        preauthorization.setMinetPreauthType(actorContext.captureType());
         preauthorization.setExchangeRate(lookupKesToUsdRate());
         Preauthorization saved = preauthorizationRepository.save(preauthorization);
         PreauthorizationEnhancement enhancement = preauthorizationEnhancementRepository.save(
@@ -928,6 +932,9 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
             specs.add(visitorService.findIdByPassportNumber(criteria.passportNumber().trim())
                     .map(visitorId -> PreauthorizationSpecifications.attributeEquals("visitorId", visitorId))
                     .orElseGet(PreauthorizationSpecifications::matchNothing));
+        }
+        if (criteria.submissionChannel() != null) {
+            specs.add(criteria.submissionChannel().on("minetPreauthType"));
         }
         if (criteria.status() != null) {
             specs.add(PreauthorizationSpecifications.attributeEquals("status", criteria.status()));
