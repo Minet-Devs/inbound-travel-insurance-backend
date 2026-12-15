@@ -18,7 +18,7 @@ public class MinetClaimController {
 
     /** Sends (or re-sends) the claim to Minet and sets {@code sent_to_minet}. */
     @PostMapping("/{id}/minet-sync")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'CONTACT_CENTER')")
     public MinetClaimSyncResponse sync(@PathVariable UUID id) {
         return minetClaimSyncService.syncClaim(id);
     }
