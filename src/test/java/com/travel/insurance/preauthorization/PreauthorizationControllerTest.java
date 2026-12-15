@@ -88,7 +88,7 @@ class PreauthorizationControllerTest {
                 serviceProviderId, "Aga Khan Hospital", null, null,
                 new BigDecimal("500.00"), null, "X-ray", null, status,
                 Instant.now(), Instant.now(), null, null, List.of(), false, VisitType.OUTPATIENT, null, null,
-                new BigDecimal("0.007752"), new BigDecimal("3.88"), List.of(), null);
+                new BigDecimal("0.007752"), new BigDecimal("3.88"), List.of(), null, null);
     }
 
     @Test

@@ -483,6 +483,8 @@ class PreauthorizationServiceImplTest {
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         assertThat(preauthorizationService.create(validRequest()).submissionChannel()).isEqualTo("PROXY");
+        assertThat(preauthorizationService.create(validRequest()).source())
+                .isEqualTo(com.travel.insurance.common.domain.RecordSource.INBOUND);
 
         org.springframework.mock.web.MockHttpServletRequest request = new org.springframework.mock.web.MockHttpServletRequest();
         request.setAttribute(com.travel.insurance.common.actor.Actor.REQUEST_ATTRIBUTE,
