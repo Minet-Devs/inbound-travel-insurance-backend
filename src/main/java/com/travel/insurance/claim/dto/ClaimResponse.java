@@ -1,5 +1,6 @@
 package com.travel.insurance.claim.dto;
 
+import com.travel.insurance.common.domain.RecordSource;
 import com.travel.insurance.claim.ClaimStatus;
 import com.travel.insurance.common.domain.VisitType;
 import com.travel.insurance.icd11.dto.Icd11CodeResponse;
@@ -47,6 +48,8 @@ public record ClaimResponse(
         Instant statusChangedAt,
         String statusComments,
         /** DIRECT when raised by the facility in the Minet provider portal, otherwise PROXY. */
-        String submissionChannel
+        String submissionChannel,
+        /** MINET when the claim was created in Minet and imported (read-only here for non-admins), else INBOUND. */
+        RecordSource source
 ) {
 }
