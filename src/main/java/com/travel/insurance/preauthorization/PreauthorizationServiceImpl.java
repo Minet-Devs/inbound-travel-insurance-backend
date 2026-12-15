@@ -1,5 +1,6 @@
 package com.travel.insurance.preauthorization;
 
+import com.travel.insurance.common.util.MinetRecordGuard;
 import com.travel.insurance.common.domain.MinetCaptureType;
 import com.travel.insurance.common.actor.ActorContext;
 import com.travel.insurance.benefit.Benefit;
@@ -139,6 +140,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
     public PreauthorizationResponse update(UUID id, PreauthorizationUpdateRequest request) {
         Preauthorization preauthorization = getEntityById(id);
         assertVisibleToCurrentUser(preauthorization);
+        MinetRecordGuard.assertEditable(preauthorization.getSource(), "pre-authorization");
         Policy policy = validatePolicyActive(request.policyId());
         validateVisitorExists(request.visitorId());
         validateBenefitExists(request.benefitId());
@@ -429,6 +431,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
     public PreauthorizationResponse submitEnhancement(UUID id, PreauthorizationEnhancementRequest request) {
         Preauthorization preauthorization = getEntityById(id);
         assertVisibleToCurrentUser(preauthorization);
+        MinetRecordGuard.assertEditable(preauthorization.getSource(), "pre-authorization");
         if (!preauthorization.getStatus().acceptsEnhancement(preauthorization.getVisitType())) {
             throw new IllegalStateException("Only an INCOMPLETE, APPROVED or PARTIALLY_APPROVED pre-authorization "
                     + "can be enhanced; it is " + preauthorization.getStatus());
@@ -448,6 +451,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
     public PreauthorizationResponse requestDischarge(UUID id, PreauthorizationDischargeRequest request) {
         Preauthorization preauthorization = getEntityById(id);
         assertVisibleToCurrentUser(preauthorization);
+        MinetRecordGuard.assertEditable(preauthorization.getSource(), "pre-authorization");
         if (preauthorization.getVisitType() != VisitType.INPATIENT) {
             throw new IllegalStateException("Only an INPATIENT pre-authorization can be discharged");
         }
@@ -521,6 +525,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
     @Override
     public PreauthorizationResponse decide(UUID id, PreauthorizationDecisionRequest request) {
         Preauthorization preauthorization = getEntityById(id);
+        MinetRecordGuard.assertEditable(preauthorization.getSource(), "pre-authorization");
         if (!preauthorization.getStatus().isAwaitingDecision()) {
             throw new IllegalStateException("Pre-authorization has already been decided");
         }
@@ -655,7 +660,9 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
 
     @Override
     public void delete(UUID id) {
-        preauthorizationRepository.delete(getEntityById(id));
+        Preauthorization preauthorization = getEntityById(id);
+        MinetRecordGuard.assertEditable(preauthorization.getSource(), "pre-authorization");
+        preauthorizationRepository.delete(preauthorization);
     }
 
     @Override
@@ -695,6 +702,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
     @Override
     public void reassignServiceProvider(UUID id, UUID serviceProviderId) {
         Preauthorization preauthorization = getEntityById(id);
+        MinetRecordGuard.assertEditable(preauthorization.getSource(), "pre-authorization");
         if (!java.util.Objects.equals(preauthorization.getServiceProviderId(), serviceProviderId)) {
             preauthorization.setServiceProviderId(serviceProviderId);
             minetPreauthOutbox.markChanged(preauthorizationRepository.save(preauthorization));

@@ -1,5 +1,6 @@
 package com.travel.insurance.claim;
 
+import com.travel.insurance.common.domain.RecordSource;
 import com.travel.insurance.common.actor.ActorContext;
 import com.travel.insurance.claim.dto.ClaimUpdateRequest;
 import com.travel.insurance.invoice.InvoiceChangedEvent;
@@ -954,6 +955,59 @@ class ClaimServiceImplTest {
         claim.setId(id);
         claim.setStatus(status);
         return claim;
+    }
+
+    private Claim minetClaim(UUID id, ClaimStatus status) {
+        Claim claim = editableClaim(id, status);
+        claim.setSource(RecordSource.MINET);
+        return claim;
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"CONTACT_CENTER", "PROVIDER_USER", "INSURER_USER"})
+    void minetClaimsAreReadOnlyForNonAdmins(String role) {
+        UUID id = UUID.randomUUID();
+        authenticateAs(UUID.randomUUID(), role);
+        when(claimRepository.findById(id)).thenReturn(Optional.of(minetClaim(id, ClaimStatus.OPEN)));
+        org.mockito.Mockito.lenient().when(serviceProviderService.findIdByOrganizationId(any())).thenReturn(Optional.empty());
+
+        org.assertj.core.api.ThrowableAssert.ThrowingCallable[] writes = {
+                () -> claimService.update(id, updateRequest()),
+                () -> claimService.decide(id, new ClaimDecisionRequest(ClaimStatus.REJECTED, null, "no")),
+                () -> claimService.markPaid(id),
+                () -> claimService.delete(id),
+                () -> claimService.attachInvoice(id, new AttachInvoiceRequest(UUID.randomUUID())),
+                () -> claimService.onInvoiceChanged(new InvoiceChangedEvent(id))};
+        for (org.assertj.core.api.ThrowableAssert.ThrowingCallable write : writes) {
+            assertThatThrownBy(write).isInstanceOfAny(IllegalStateException.class,
+                            org.springframework.security.access.AccessDeniedException.class);
+        }
+        verify(claimRepository, never()).save(any());
+        verify(claimRepository, never()).delete(any(Claim.class));
+    }
+
+    @Test
+    void minetClaimReadOnlyMessageIsReportedAsAConflict() {
+        UUID id = UUID.randomUUID();
+        authenticateAs(UUID.randomUUID(), "CONTACT_CENTER");
+        when(claimRepository.findById(id)).thenReturn(Optional.of(minetClaim(id, ClaimStatus.OPEN)));
+
+        assertThatThrownBy(() -> claimService.delete(id))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("created in Minet and is read-only");
+    }
+
+    @Test
+    void adminAndSystemCodeMayStillChangeMinetClaims() {
+        UUID id = UUID.randomUUID();
+        Claim claim = minetClaim(id, ClaimStatus.OPEN);
+        when(claimRepository.findById(id)).thenReturn(Optional.of(claim));
+
+        claimService.delete(id);
+        authenticateAs(UUID.randomUUID(), "ADMIN");
+        claimService.delete(id);
+
+        verify(claimRepository, org.mockito.Mockito.times(2)).delete(claim);
     }
 
     private ClaimUpdateRequest updateRequest() {

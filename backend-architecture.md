@@ -3319,3 +3319,13 @@ multipart part named `actor` (JSON, with or without a filename) on the document 
 - **API:** `PreauthorizationResponse` and `ClaimResponse` have `submissionChannel` (`DIRECT` for `DC`, else `PROXY`).
   The claim and pre-authorization list, summary and export filters take `submissionChannel=DIRECT|PROXY`
   (`SubmissionChannel`; PROXY also matches records with no value).
+
+### Minet records are read-only
+
+Claims and pre-authorizations with `source = MINET` (imported through the Minet webhooks) cannot be changed by a
+signed-in user other than `ADMIN`: `MinetRecordGuard.assertEditable` throws `IllegalStateException` → `409`
+("This claim/pre-authorization was created in Minet and is read-only here"). Guarded: claim update, decision,
+mark-paid, delete, attach invoice and invoice create/update/delete (via `InvoiceChangedEvent`); pre-authorization
+update, enhancement, discharge request, decision, delete and provider reassignment. Documents are not blocked.
+The Minet webhooks/imports (which run as ADMIN), events and jobs without a signed-in user are unaffected; converting a
+Minet pre-authorization to a claim was already refused.
