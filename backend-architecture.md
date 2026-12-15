@@ -3329,3 +3329,6 @@ mark-paid, delete, attach invoice and invoice create/update/delete (via `Invoice
 update, enhancement, discharge request, decision, delete and provider reassignment. Documents are not blocked.
 The Minet webhooks/imports (which run as ADMIN), events and jobs without a signed-in user are unaffected; converting a
 Minet pre-authorization to a claim was already refused.
+
+`PreauthorizationResponse` and `ClaimResponse` also carry `source` (`INBOUND` or `MINET`) so clients can tell which
+records are read-only for non-admins (see above) and hide the edit actions.

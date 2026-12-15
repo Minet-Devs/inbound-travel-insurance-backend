@@ -92,7 +92,8 @@ public class PreauthorizationMapper {
                 preauthorization.getExchangeRate(),
                 preauthorization.getApprovedAmountInDollars(),
                 enhancements,
-                MinetCaptureType.channel(preauthorization.getMinetPreauthType())
+                MinetCaptureType.channel(preauthorization.getMinetPreauthType()),
+                preauthorization.getSource()
         );
     }
 

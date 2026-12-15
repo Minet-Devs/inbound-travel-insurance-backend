@@ -1187,7 +1187,8 @@ public class ClaimServiceImpl implements ClaimService {
                 claim.isSentToMinet(),
                 claim.getStatusChangedAt(),
                 claim.getStatusComments(),
-                MinetCaptureType.channel(claim.getMinetClaimType())
+                MinetCaptureType.channel(claim.getMinetClaimType()),
+                claim.getSource()
         );
     }
 

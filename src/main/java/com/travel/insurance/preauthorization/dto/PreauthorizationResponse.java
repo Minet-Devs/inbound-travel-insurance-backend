@@ -1,5 +1,6 @@
 package com.travel.insurance.preauthorization.dto;
 
+import com.travel.insurance.common.domain.RecordSource;
 import com.travel.insurance.common.domain.VisitType;
 import com.travel.insurance.preauthorization.PreauthorizationStatus;
 
@@ -44,6 +45,8 @@ public record PreauthorizationResponse(
         /** Submission rounds, oldest first; {@code preauthorizationItems} is all rounds' lines flattened. */
         List<PreauthorizationEnhancementResponse> enhancements,
         /** DIRECT when raised by the facility in the Minet provider portal, otherwise PROXY. */
-        String submissionChannel
+        String submissionChannel,
+        /** MINET when created in Minet and imported (read-only here for non-admins), else INBOUND. */
+        RecordSource source
 ) {
 }
