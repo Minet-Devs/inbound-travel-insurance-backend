@@ -1,5 +1,6 @@
 package com.travel.insurance.claim;
 
+import com.travel.insurance.common.util.MinetRecordGuard;
 import com.travel.insurance.common.domain.MinetCaptureType;
 import com.travel.insurance.common.actor.ActorContext;
 import com.travel.insurance.benefit.BenefitService;
@@ -244,6 +245,7 @@ public class ClaimServiceImpl implements ClaimService {
     public ClaimResponse update(UUID id, ClaimUpdateRequest request) {
         Claim claim = getEntity(id);
         assertVisibleToCurrentUser(claim);
+        MinetRecordGuard.assertEditable(claim.getSource(), "claim");
         assertEditable(claim);
         if (request.diagnosisIds() == null || request.diagnosisIds().isEmpty()) {
             throw new IllegalArgumentException("diagnosisIds is required");
@@ -285,6 +287,7 @@ public class ClaimServiceImpl implements ClaimService {
     @EventListener
     public void onInvoiceChanged(InvoiceChangedEvent event) {
         Claim claim = getEntity(event.claimId());
+        MinetRecordGuard.assertEditable(claim.getSource(), "claim");
         assertEditable(claim);
         recalculateClaimedAmount(claim);
         claimRepository.save(claim);
@@ -326,6 +329,7 @@ public class ClaimServiceImpl implements ClaimService {
     @Override
     public ClaimResponse attachInvoice(UUID id, AttachInvoiceRequest request) {
         Claim claim = getEntity(id);
+        MinetRecordGuard.assertEditable(claim.getSource(), "claim");
         if (claim.getStatus() != ClaimStatus.OPEN) {
             throw new IllegalStateException("Claim is not open for attaching invoices: " + claim.getStatus());
         }
@@ -556,6 +560,7 @@ public class ClaimServiceImpl implements ClaimService {
     @Override
     public ClaimResponse decide(UUID id, ClaimDecisionRequest request) {
         Claim claim = getEntity(id);
+        MinetRecordGuard.assertEditable(claim.getSource(), "claim");
         if (!OPEN_STATUSES.contains(claim.getStatus())) {
             throw new IllegalStateException("Claim is not open for decisions: " + claim.getStatus());
         }
@@ -705,6 +710,7 @@ public class ClaimServiceImpl implements ClaimService {
     @Override
     public ClaimResponse markPaid(UUID id) {
         Claim claim = getEntity(id);
+        MinetRecordGuard.assertEditable(claim.getSource(), "claim");
         if (claim.getStatus() != ClaimStatus.APPROVED && claim.getStatus() != ClaimStatus.PARTIALLY_APPROVED) {
             throw new IllegalStateException("Only approved claims can be marked as paid");
         }
@@ -714,7 +720,9 @@ public class ClaimServiceImpl implements ClaimService {
 
     @Override
     public void delete(UUID id) {
-        claimRepository.delete(getEntity(id));
+        Claim claim = getEntity(id);
+        MinetRecordGuard.assertEditable(claim.getSource(), "claim");
+        claimRepository.delete(claim);
     }
 
     @Override
