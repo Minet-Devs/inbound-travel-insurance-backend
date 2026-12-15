@@ -133,7 +133,7 @@ com.travel.insurance/
 │   ├── MinetVisitorSyncListener.java       # @TransactionalEventListener(AFTER_COMMIT) on
 │   │                                       # VisitorCreatedEvent; maps Visitor → request, never throws
 │   ├── MinetController.java                # POST /api/v1/visitors/minet-sync/{passportNumber},
-│   │                                       # GET /api/v1/visitors/export/minet-excel (both ADMIN)
+│   │                                       # GET /api/v1/visitors/export/minet-excel (sync: ADMIN, CONTACT_CENTER; export: ADMIN)
 │   ├── MinetVisitorExcelWriter.java        # Minet-format visitors .xlsx
 │   ├── MinetVisitorSyncService(Impl).java  # manual sync by passport: send, then set sent_to_minet
 │   ├── MinetSyncResponse.java              # { visitorId, sentToMinet }
@@ -141,7 +141,7 @@ com.travel.insurance/
 │   ├── MinetVisitorRequest.java            # Outbound payload (dates as yyyy-MM-dd)
 │   ├── MinetClaimSyncListener.java         # AFTER_COMMIT on PreauthorizationConvertedToClaimEvent; never throws
 │   ├── MinetClaimSyncService(Impl).java    # builds MinetClaimRequest from a claim, sends, sets claims.sent_to_minet
-│   ├── MinetClaimController.java           # POST /api/v1/claims/{id}/minet-sync (ADMIN) — resend
+│   ├── MinetClaimController.java           # POST /api/v1/claims/{id}/minet-sync (ADMIN, CONTACT_CENTER) — resend
 │   ├── MinetClaimRequest.java              # Outbound inbound-claim payload
 │   ├── MinetTokenResponse.java
 │   └── MinetClientException.java
@@ -2131,7 +2131,7 @@ Every newly created visitor is pushed to the Minet system.
 - **`sent_to_minet` flag:** `visitors.sent_to_minet` (boolean, default false) is set to `true` via
   `VisitorService.markSentToMinet` only after Minet accepted the visitor — by the auto-sync
   listener on success, and by the manual API below. A failed send leaves it unchanged.
-- **Manual sync:** `POST /api/v1/visitors/minet-sync/{passportNumber}` (`ADMIN` only,
+- **Manual sync:** `POST /api/v1/visitors/minet-sync/{passportNumber}` (`ADMIN` or `CONTACT_CENTER`,
   `@PreAuthorize`) sends that visitor to Minet (same payload mapping as above), then sets
   `sent_to_minet = true` and returns `200 { visitorId, sentToMinet }`. Re-sending a visitor
   already flagged is allowed. Errors: unknown passport → `404`; visitor without a
@@ -2188,7 +2188,7 @@ whitespace collapsed, cut at 500 characters. `getStatusCode()` holds the HTTP st
   Both `ClaimService.markSentToMinet` and `VisitorService.markSentToMinet` run in `REQUIRES_NEW`
   because they are called from `AFTER_COMMIT` listeners, where a plain `@Transactional` call would
   join the already-finished transaction and its write would never be committed.
-- **Resend:** `POST /api/v1/claims/{id}/minet-sync` (`ADMIN` only, `@PreAuthorize`) sends the claim
+- **Resend:** `POST /api/v1/claims/{id}/minet-sync` (`ADMIN` or `CONTACT_CENTER`, `@PreAuthorize`) sends the claim
   again (allowed when already sent) and returns `200 { claimId, sentToMinet }`. Errors: unknown claim `404`;
   no provider / no Minet provider id `409`; Minet failure `502`.
 - **Member lookup:** `GET /api/v1/visitors/minet/certificate/{certificateNumber}` (`ADMIN` only,
@@ -2245,7 +2245,8 @@ Package `minet`: `MinetInboundRecordController` → `MinetInboundRecordService`,
     re-checked: Minet checked eligibility.
   - Facility → service provider by `provider.minetServiceProviderId`. When several providers (branches) share the
     id, the one whose name equals `provider.branchName` (else `provider.name`) is used. Matching ignores case,
-    spaces and punctuation. No match, or a tie → `422`.
+    spaces and punctuation. No provider mapped to the id → `422`; when several share it and none is named like the
+    Minet branch, the first by name (then id) is used and a warning is logged, so the claim is still imported with its Minet reference.
   - Benefit → among the visitor's benefits (`VisitorBenefitService.listAllByVisitor`), the one named `benefitName`
     (same normalisation). If none matches and the visitor has a single benefit, that one is used; otherwise `422`.
   - Diagnoses → ICD-11 codes we hold (`Icd11CodeService.findIdByCode`). Codes we do not hold are kept as text:

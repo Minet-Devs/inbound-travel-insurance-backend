@@ -55,8 +55,10 @@ class MinetAccessControlTest {
 
     @Test
     @WithMockUser(roles = "CONTACT_CENTER")
-    void nonAdminIsForbidden() throws Exception {
-        mockMvc.perform(post("/api/v1/visitors/minet-sync/A1").with(csrf())).andExpect(status().isForbidden());
+    void contactCenterCanSyncVisitor() throws Exception {
+        when(minetVisitorSyncService.syncByPassportNumber("A1")).thenReturn(new MinetSyncResponse(UUID.randomUUID(), true));
+
+        mockMvc.perform(post("/api/v1/visitors/minet-sync/A1").with(csrf())).andExpect(status().isOk());
     }
 
     @Test
@@ -84,9 +86,11 @@ class MinetAccessControlTest {
 
     @Test
     @WithMockUser(roles = "CONTACT_CENTER")
-    void nonAdminCannotResendClaim() throws Exception {
-        mockMvc.perform(post("/api/v1/claims/{id}/minet-sync", UUID.randomUUID()).with(csrf()))
-                .andExpect(status().isForbidden());
+    void contactCenterCanResendClaim() throws Exception {
+        UUID claimId = UUID.randomUUID();
+        when(minetClaimSyncService.syncClaim(claimId)).thenReturn(new MinetClaimSyncResponse(claimId, true));
+
+        mockMvc.perform(post("/api/v1/claims/{id}/minet-sync", claimId).with(csrf())).andExpect(status().isOk());
     }
 
     @Test
