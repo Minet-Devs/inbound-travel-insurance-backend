@@ -1,5 +1,6 @@
 package com.travel.insurance.claim.dto;
 
+import com.travel.insurance.common.domain.SubmissionChannel;
 import com.travel.insurance.claim.ClaimAttentionFlag;
 import com.travel.insurance.claim.ClaimStatus;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -35,16 +36,17 @@ public record ClaimSearchCriteria(
         BigDecimal minAmountBase,
         BigDecimal maxAmountBase,
         Boolean sentToMinet,
-        List<ClaimAttentionFlag> flags
+        List<ClaimAttentionFlag> flags,
+        SubmissionChannel submissionChannel
 ) {
 
     public static ClaimSearchCriteria none() {
-        return new ClaimSearchCriteria(null, null, null, null, null, null, null, null, null, null, null, null);
+        return new ClaimSearchCriteria(null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     public ClaimSearchCriteria withoutStatus() {
         return new ClaimSearchCriteria(null, q, dateFrom, dateTo, benefitIds, serviceProviderIds,
-                providerUnlinked, insurerIds, minAmountBase, maxAmountBase, sentToMinet, flags);
+                providerUnlinked, insurerIds, minAmountBase, maxAmountBase, sentToMinet, flags, submissionChannel);
     }
 
     public boolean hasSearch() {
