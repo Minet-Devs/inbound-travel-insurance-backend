@@ -1,5 +1,7 @@
 package com.travel.insurance.preauthorization;
 
+import com.travel.insurance.common.domain.RecordSource;
+import com.travel.insurance.common.actor.ActorContext;
 import java.util.Set;
 import java.time.ZoneOffset;
 import com.travel.insurance.minet.MinetPreauthOutbox;
@@ -134,7 +136,7 @@ class PreauthorizationServiceImplTest {
                 preauthorizationRepository, preauthorizationEnhancementRepository, preauthorizationItemRepository,
                 preauthorizationMapper, policyService, benefitService, visitorService, icd11CodeService,
                 serviceProviderService, insurerService, medicalServiceService, eventPublisher,
-                currencyConversionService, minetPreauthOutbox);
+                currencyConversionService, minetPreauthOutbox, new ActorContext());
 
         lenient().when(policyService.getEntityById(policyId)).thenReturn(activePolicy());
         lenient().when(visitorService.getEntityById(visitorId)).thenReturn(visitor());
@@ -531,6 +533,25 @@ class PreauthorizationServiceImplTest {
     }
 
     @Test
+    void createIsProxyWithoutAnActorAndDirectWithOne() {
+        when(preauthorizationRepository.save(any(Preauthorization.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(preauthorizationService.create(validRequest()).submissionChannel()).isEqualTo("PROXY");
+
+        org.springframework.mock.web.MockHttpServletRequest request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setAttribute(com.travel.insurance.common.actor.Actor.REQUEST_ATTRIBUTE,
+                new com.travel.insurance.common.actor.Actor("jdoe", "", ""));
+        org.springframework.web.context.request.RequestContextHolder.setRequestAttributes(
+                new org.springframework.web.context.request.ServletRequestAttributes(request));
+        try {
+            assertThat(preauthorizationService.create(validRequest()).submissionChannel()).isEqualTo("DIRECT");
+        } finally {
+            org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+        }
+    }
+
+    @Test
     void createSavesPreauthorizationWhenAllReferencesAreValid() {
         when(preauthorizationRepository.save(any(Preauthorization.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -833,6 +854,37 @@ class PreauthorizationServiceImplTest {
     }
 
     @Test
+    void minetPreauthorizationsAreReadOnlyForNonAdmins() {
+        Preauthorization minet = pendingPreauthorization();
+        minet.setSource(RecordSource.MINET);
+        when(preauthorizationRepository.findById(minet.getId())).thenReturn(Optional.of(minet));
+        authenticateAs(UUID.randomUUID(), "CONTACT_CENTER");
+        PreauthorizationDecisionRequest decision = new PreauthorizationDecisionRequest(
+                PreauthorizationStatus.REJECTED, null, "no");
+
+        assertThatThrownBy(() -> preauthorizationService.decide(minet.getId(), decision))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("read-only");
+        assertThatThrownBy(() -> preauthorizationService.delete(minet.getId()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("read-only");
+        assertThatThrownBy(() -> preauthorizationService.reassignServiceProvider(minet.getId(), UUID.randomUUID()))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("read-only");
+        verify(preauthorizationRepository, never()).save(any());
+        verify(preauthorizationRepository, never()).delete(any(Preauthorization.class));
+    }
+
+    @Test
+    void adminMayStillDeleteAMinetPreauthorization() {
+        Preauthorization minet = pendingPreauthorization();
+        minet.setSource(RecordSource.MINET);
+        when(preauthorizationRepository.findById(minet.getId())).thenReturn(Optional.of(minet));
+        authenticateAs(UUID.randomUUID(), "ADMIN");
+
+        preauthorizationService.delete(minet.getId());
+
+        verify(preauthorizationRepository).delete(minet);
+    }
+
+    @Test
     void decideRejectsAlreadyDecidedPreauthorization() {
         Preauthorization decided = pendingPreauthorization();
         decided.setStatus(PreauthorizationStatus.APPROVED);
@@ -1053,7 +1105,7 @@ class PreauthorizationServiceImplTest {
                 .thenReturn(new PageImpl<>(List.of(pendingPreauthorization())));
 
         Page<PreauthorizationResponse> result = preauthorizationService.search(
-                new PreauthorizationSearchCriteria(null, null, null, null, null, null, null, " A1234567 "), pageable);
+                new PreauthorizationSearchCriteria(null, null, null, null, null, null, null, " A1234567 ", null), pageable);
 
         assertThat(result.getContent()).hasSize(1);
         verify(visitorService).findIdByPassportNumber("A1234567");
@@ -1067,7 +1119,7 @@ class PreauthorizationServiceImplTest {
         when(preauthorizationRepository.findAll(anySpecification(), eq(pageable))).thenReturn(Page.empty(pageable));
 
         Page<PreauthorizationResponse> result = preauthorizationService.search(
-                new PreauthorizationSearchCriteria(null, null, null, null, null, null, null, "NOPE"), pageable);
+                new PreauthorizationSearchCriteria(null, null, null, null, null, null, null, "NOPE", null), pageable);
 
         assertThat(result.getContent()).isEmpty();
     }

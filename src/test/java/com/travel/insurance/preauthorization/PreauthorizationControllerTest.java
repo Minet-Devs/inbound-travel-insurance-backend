@@ -89,7 +89,7 @@ class PreauthorizationControllerTest {
                 serviceProviderId, "Aga Khan Hospital", null, null,
                 new BigDecimal("500.00"), null, "X-ray", null, status,
                 Instant.now(), Instant.now(), null, null, List.of(), false, VisitType.OUTPATIENT, null, null,
-                new BigDecimal("0.007752"), new BigDecimal("3.88"), List.of());
+                new BigDecimal("0.007752"), new BigDecimal("3.88"), List.of(), null);
     }
 
     @Test
@@ -397,6 +397,22 @@ class PreauthorizationControllerTest {
                 ArgumentCaptor.forClass(PreauthorizationSearchCriteria.class);
         verify(preauthorizationService).search(criteria.capture(), any());
         assertThat(criteria.getValue().passportNumber()).isEqualTo("A1234567");
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void listFiltersBySubmissionChannel() throws Exception {
+        when(preauthorizationService.search(any(PreauthorizationSearchCriteria.class), any()))
+                .thenReturn(new PageImpl<>(List.of(sampleResponse(PreauthorizationStatus.PENDING))));
+
+        mockMvc.perform(get("/api/v1/preauthorizations").param("submissionChannel", "PROXY"))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<PreauthorizationSearchCriteria> criteria =
+                ArgumentCaptor.forClass(PreauthorizationSearchCriteria.class);
+        verify(preauthorizationService).search(criteria.capture(), any());
+        assertThat(criteria.getValue().submissionChannel())
+                .isEqualTo(com.travel.insurance.common.domain.SubmissionChannel.PROXY);
     }
 
     @Test

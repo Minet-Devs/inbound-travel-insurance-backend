@@ -1,5 +1,6 @@
 package com.travel.insurance.claim;
 
+import com.travel.insurance.common.actor.ActorContext;
 import com.travel.insurance.benefit.BenefitService;
 import com.travel.insurance.common.domain.MinetCaptureType;
 import com.travel.insurance.common.domain.MinetImportResult;
@@ -95,7 +96,7 @@ class ClaimServiceImplMinetImportTest {
                 claimRepository, new ClaimMapper(), policyService, benefitService,
                 visitorService, insurerService, serviceProviderService, invoiceService,
                 medicalServiceService, icd11CodeService, procedureService,
-                currencyConversionService, eventPublisher, preauthorizationService, applicationEventPublisher);
+                currencyConversionService, eventPublisher, preauthorizationService, applicationEventPublisher, new ActorContext());
         Visitor visitor = new Visitor();
         visitor.setId(visitorId);
         visitor.setPolicyId(policyId);

@@ -10,6 +10,11 @@ public enum MinetCaptureType {
     /** Proxy: keyed in by Minet staff on the facility's behalf. */
     PROXY;
 
+    /** DIRECT for a facility-captured record (DC), PROXY otherwise; records from before this was tracked are PROXY. */
+    public static String channel(MinetCaptureType type) {
+        return type == DC ? "DIRECT" : "PROXY";
+    }
+
     /** Parses {@code DC} / {@code PROXY}, ignoring case and surrounding spaces. Empty for anything else. */
     public static Optional<MinetCaptureType> parse(String value) {
         if (value == null || value.isBlank()) {

@@ -42,6 +42,8 @@ public record PreauthorizationResponse(
         BigDecimal exchangeRate,
         BigDecimal approvedAmountInDollars,
         /** Submission rounds, oldest first; {@code preauthorizationItems} is all rounds' lines flattened. */
-        List<PreauthorizationEnhancementResponse> enhancements
+        List<PreauthorizationEnhancementResponse> enhancements,
+        /** DIRECT when raised by the facility in the Minet provider portal, otherwise PROXY. */
+        String submissionChannel
 ) {
 }
