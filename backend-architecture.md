@@ -2391,13 +2391,22 @@ payment, which triggers the existing certificate email. Contract used by the VMI
   - `GET /api/v1/public/purchase/payment-result/{success|fail}` — static HTML pages the visitor lands on after the Tingg checkout
     (the success page says the payment is being confirmed; it does not prove payment). Any other outcome → `404`.
     Replies in Tingg's ack format: `183` processed, `180` not processed.
-- **Server-side rules** (`PublicPurchaseServiceImpl.validate`): `KEN` rejected; passport `^[A-Z0-9]{6,12}$` (upper-cased);
+- **Server-side rules** (`PublicPurchaseServiceImpl.validate`): East African partner states and exempt passport types rejected (see **Exemptions**); passport `^[A-Z0-9]{6,12}$` (upper-cased);
   passport expiry ≥ `dateIn` + 6 months; `dateOfBirth` ≥ 1900-01-01 and past; `dateIn` ≥ today (Africa/Nairobi);
   `dateOut` > `dateIn` (plus the existing 1–365 day cover rule in `VisitorServiceImpl`); E.164 phones; gender `MALE|FEMALE`;
-  reason for travel in `TOURISM BUSINESS FAMILY CONFERENCE STUDY OTHER`. Non-EAC nationals: the eTA is re-checked server-side;
+  reason for travel in `TOURISM BUSINESS FAMILY CONFERENCE STUDY OTHER`. Unless eTA-exempt, the eTA is re-checked server-side;
   with `app.public-purchase.eta.enforce=true` `NOT_FOUND` → `400` and nothing is saved, but enforcement is **off by default**
-  (the result is only recorded in `etaReference`, and an eTA source outage is ignored). EAC nationals (other than Kenya) are exempt from the eTA only,
-  not from insurance: they buy cover like anyone else. Only `KEN` is rejected.
+  (the result is only recorded in `etaReference`, and an eTA source outage is ignored).
+- **Exemptions** (`InboundExemptions`; self-registration only, staff-created visitors are unaffected):
+  1. East African partner states `KEN BDI COD RWA SSD TZA UGA`: exempt from the eTA and the cover; an application → `400`. Somalia is not one.
+  2. 71 listed nationalities (`ETA_EXEMPT_SHORT_STAY_NATIONALITIES`): no eTA for stays of up to 90 days (`dateOut - dateIn`), cover still
+     required. Longer stays are eTA-checked. `eta-check` has no dates, so it checks these nationalities like any other.
+  3. Exempt passports (`passportType` on the application, absent = `ORDINARY`, self-declared): `IRN` diplomatic/service; `TUR`
+     diplomatic/official/special/service; `BRA`, `IND`, `CHN` diplomatic/official/service. No eTA or cover needed; an application → `400`.
+  4. Special categories (`travellerCategory` on the application, self-declared, stored on the visitor and returned in `VisitorResponse`):
+     `PERMANENT_RESIDENT WORK_PERMIT RE_ENTRY_PASS AIRPORT_TRANSIT SHIP_TRANSIT CREW_MEMBER PRIVATE_AIRCRAFT_OWNER UN_LAISSEZ_PASSER
+     AU_LAISSEZ_PASSER REFUGEE_OR_STATELESS`. No eTA; cover is optional, so they may buy. `RE_ENTRY_PASS` waives the eTA only when
+     `dateOut` ≤ `dateIn` + 3 months. `REFUGEE_OR_STATELESS` is subject to staff review (shown on the visitor; payment is not held).
 - **Premium:** flat for the stay, by whole years on `dateIn`: `< 18` → `app.public-purchase.minor-premium` (22), else
   `adult-premium` (44), currency `app.public-purchase.currency` (USD). The client never sends a price.
 - **Passport scan (prefill):** `POST /api/v1/public/purchase/passport-scan` (multipart part `passportBioPage`: JPEG/PNG/PDF ≤ 5 MB, public)

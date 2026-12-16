@@ -1,5 +1,9 @@
 package com.travel.insurance.publicpurchase;
 
+import java.util.Locale;
+import com.travel.insurance.visitor.TravellerCategory;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import com.travel.insurance.cellulant.CellulantClientException;
 import com.travel.insurance.cellulant.CellulantCheckoutService;
 import com.travel.insurance.cellulant.dto.CellulantPaymentStatus;
@@ -136,7 +140,7 @@ class PublicPurchaseServiceImplTest {
         return new VisitorResponse(visitorId, policyId, UUID.randomUUID(), "Jane Mary Doe", "A1234567",
                 null, null, null, null, null, "jane@example.com", "+447700900123", null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, null,
-                Instant.now(), Instant.now());
+                Instant.now(), Instant.now(), null);
     }
 
     private DocumentResponse documentResponse() {
@@ -153,7 +157,7 @@ class PublicPurchaseServiceImplTest {
         return new PurchaseApplicationRequest("Jane Mary Doe", passport, dateIn.plusYears(2), nationality, dob,
                 gender, MaritalStatus.SINGLE, "jane@example.com", "+447700900123", "12 Example Street, London",
                 dateIn, dateIn.plusDays(14), "TOURISM", "Asthma", "John Doe", "+447700900456", null, verified, mrz,
-                "en");
+                "en", null, null);
     }
 
     private PurchaseApplication application(PurchaseApplicationStatus status) {
@@ -245,12 +249,98 @@ class PublicPurchaseServiceImplTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"UGA", "TZA", "RWA", "BDI", "SSD", "COD", "SOM"})
-    void eacNationalsSkipTheEtaCheckButStillBuyCover(String nationality) {
+    @ValueSource(strings = {"UGA", "TZA", "RWA", "BDI", "SSD", "COD"})
+    void eastAfricanPartnerStateNationalsAreExemptAndCannotBuy(String nationality) {
+        assertThatThrownBy(() -> service.createApplication(
+                request(nationality, "A1234567", LocalDate.of(1990, 2, 14), Gender.FEMALE, false, null), bioPage, face))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("exempt");
+        verifyNoInteractions(visitorService, etaClient);
+    }
+
+    private PurchaseApplicationRequest exemptionRequest(String nationality, int stayDays, PassportType passportType,
+                                                        TravellerCategory category) {
+        PurchaseApplicationRequest b = request(nationality, "A1234567", LocalDate.of(1990, 2, 14), Gender.FEMALE,
+                false, null);
+        return new PurchaseApplicationRequest(b.fullName(), b.passportNumber(), b.dateIn().plusYears(3),
+                b.nationality(), b.dateOfBirth(), b.gender(), b.maritalStatus(), b.email(), b.phoneNumber(),
+                b.address(), b.dateIn(), b.dateIn().plusDays(stayDays), b.reasonForTravel(), b.underlyingConditions(),
+                b.nextOfKinName(), b.nextOfKinPhone(), b.etaReference(), b.passportVerified(), b.passportMrz(),
+                b.locale(), passportType, category);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"IRN,DIPLOMATIC", "IRN,SERVICE", "TUR,SPECIAL", "TUR,OFFICIAL", "BRA,OFFICIAL", "IND,SERVICE",
+            "CHN,DIPLOMATIC"})
+    void exemptPassportTypesCannotBuy(String nationality, PassportType type) {
+        assertThatThrownBy(() -> service.createApplication(exemptionRequest(nationality, 10, type, null), bioPage, face))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("passport are exempt");
+        verifyNoInteractions(visitorService, etaClient);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"IRN,OFFICIAL", "IRN,ORDINARY", "CHN,SPECIAL", "IND,ORDINARY", "GBR,DIPLOMATIC"})
+    void otherPassportTypesStillBuyAndNeedAnEta(String nationality, PassportType type) {
+        service.createApplication(exemptionRequest(nationality, 10, type, null), bioPage, face);
+
+        verify(etaClient).verify("A1234567", nationality);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"GHA,90", "ZAF,14", "NGA,30", "SGP,1", "BRB,90", "TUN,45"})
+    void shortStayExemptNationalitiesBuyWithoutAnEta(String nationality, int stayDays) {
+        properties.getEta().setEnforce(true);
+        service.createApplication(exemptionRequest(nationality, stayDays, null, null), bioPage, face);
+
+        verifyNoInteractions(etaClient);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"GHA,91", "ZAF,180", "SOM,10"})
+    void longerStaysAndSomaliaNeedAnEta(String nationality, int stayDays) {
+        service.createApplication(exemptionRequest(nationality, stayDays, null, null), bioPage, face);
+
+        verify(etaClient).verify("A1234567", nationality);
+    }
+
+    @ParameterizedTest
+    @EnumSource(TravellerCategory.class)
+    void declaredSpecialCategoriesBuyWithoutAnEtaAndAreRecorded(TravellerCategory category) {
+        properties.getEta().setEnforce(true);
+        service.createApplication(exemptionRequest("GBR", 60, null, category), bioPage, face);
+
+        verifyNoInteractions(etaClient);
+        ArgumentCaptor<PublicPurchaseDetails> details = ArgumentCaptor.forClass(PublicPurchaseDetails.class);
+        verify(visitorService).createPendingForPublicPurchase(any(), details.capture());
+        assertThat(details.getValue().travellerCategory()).isEqualTo(category);
+    }
+
+    @Test
+    void aReEntryPassOnlyWaivesTheEtaForThreeMonths() {
+        service.createApplication(exemptionRequest("GBR", 120, null, TravellerCategory.RE_ENTRY_PASS), bioPage, face);
+
+        verify(etaClient).verify("A1234567", "GBR");
+    }
+
+    @Test
+    void somaliaIsNotAnExemptNationalityInTheEtaCheck() {
+        service.checkEta(new EtaCheckRequest("A1234567", "SOM"));
+
+        verify(etaClient).verify("A1234567", "SOM");
+    }
+
+    @Test
+    void theShortStayListIsComplete() {
+        assertThat(InboundExemptions.ETA_EXEMPT_SHORT_STAY_NATIONALITIES).hasSize(71)
+                .allSatisfy(code -> assertThat(Locale.getISOCountries(Locale.IsoCountryCode.PART1_ALPHA3)).contains(code));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"GBR", "USA"})
+    void otherNationalitiesStillNeedAnEta(String nationality) {
         service.createApplication(request(nationality, "A1234567", LocalDate.of(1990, 2, 14), Gender.FEMALE, false, null),
                 bioPage, face);
 
-        verifyNoInteractions(etaClient);
+        verify(etaClient).verify("A1234567", nationality);
         verify(visitorService).createPendingForPublicPurchase(any(), any());
     }
 
@@ -310,27 +400,27 @@ class PublicPurchaseServiceImplTest {
         assertThatThrownBy(() -> service.createApplication(new PurchaseApplicationRequest(base.fullName(),
                 base.passportNumber(), dateIn.plusMonths(6).minusDays(1), "GBR", base.dateOfBirth(), base.gender(),
                 base.maritalStatus(), base.email(), base.phoneNumber(), base.address(), dateIn, dateIn.plusDays(5),
-                "TOURISM", null, null, null, null, false, null, "en"), bioPage, face))
+                "TOURISM", null, null, null, null, false, null, "en", null, null), bioPage, face))
                 .hasMessageContaining("6 months");
         assertThatThrownBy(() -> service.createApplication(new PurchaseApplicationRequest(base.fullName(),
                 base.passportNumber(), base.passportExpiryDate(), "GBR", base.dateOfBirth(), base.gender(),
                 base.maritalStatus(), base.email(), base.phoneNumber(), base.address(), dateIn, dateIn,
-                "TOURISM", null, null, null, null, false, null, "en"), bioPage, face))
+                "TOURISM", null, null, null, null, false, null, "en", null, null), bioPage, face))
                 .hasMessageContaining("Departure");
         assertThatThrownBy(() -> service.createApplication(new PurchaseApplicationRequest(base.fullName(),
                 base.passportNumber(), base.passportExpiryDate(), "GBR", base.dateOfBirth(), base.gender(),
                 base.maritalStatus(), base.email(), "0700000000", base.address(), dateIn, dateIn.plusDays(5),
-                "TOURISM", null, null, null, null, false, null, "en"), bioPage, face))
+                "TOURISM", null, null, null, null, false, null, "en", null, null), bioPage, face))
                 .hasMessageContaining("international format");
         assertThatThrownBy(() -> service.createApplication(new PurchaseApplicationRequest(base.fullName(),
                 base.passportNumber(), base.passportExpiryDate(), "GBR", base.dateOfBirth(), base.gender(),
                 base.maritalStatus(), base.email(), base.phoneNumber(), base.address(), LocalDate.now().minusDays(1),
-                LocalDate.now().plusDays(5), "TOURISM", null, null, null, null, false, null, "en"), bioPage, face))
+                LocalDate.now().plusDays(5), "TOURISM", null, null, null, null, false, null, "en", null, null), bioPage, face))
                 .hasMessageContaining("Arrival");
         assertThatThrownBy(() -> service.createApplication(new PurchaseApplicationRequest(base.fullName(),
                 base.passportNumber(), base.passportExpiryDate(), "GBR", base.dateOfBirth(), base.gender(),
                 base.maritalStatus(), base.email(), base.phoneNumber(), base.address(), dateIn, dateIn.plusDays(5),
-                "HOLIDAY", null, null, null, null, false, null, "en"), bioPage, face))
+                "HOLIDAY", null, null, null, null, false, null, "en", null, null), bioPage, face))
                 .hasMessageContaining("Reason for travel");
         verify(visitorService, never()).createPendingForPublicPurchase(any(), any());
     }

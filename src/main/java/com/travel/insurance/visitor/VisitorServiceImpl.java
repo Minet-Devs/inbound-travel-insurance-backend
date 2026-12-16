@@ -107,6 +107,7 @@ public class VisitorServiceImpl implements VisitorService {
             visitor.setPassportVerified(details.passportVerified());
             visitor.setPassportMrz(details.passportMrz());
             visitor.setLocale(details.locale());
+            visitor.setTravellerCategory(details.travellerCategory());
         }
         if (status == VisitorStatus.ACTIVE) {
             visitor.setCertificateSerialNumber(certificateSerialNumberGenerator.next(insurer.getName()));

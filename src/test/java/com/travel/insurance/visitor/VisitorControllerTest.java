@@ -66,7 +66,7 @@ class VisitorControllerTest {
                 MaritalStatus.SINGLE, "Tourism", "https://storage.example.com/photos/jane.jpg", null,
                 VisitorStatus.PENDING, "John Traveler", "+254711111111",
                 null, new BigDecimal("150.50"), null, null, null, null, null,
-                Instant.now(), Instant.now());
+                Instant.now(), Instant.now(), null);
     }
 
     private VisitorRequest sampleRequest() {

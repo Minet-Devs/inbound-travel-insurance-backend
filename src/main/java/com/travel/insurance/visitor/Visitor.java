@@ -157,6 +157,11 @@ public class Visitor extends BaseEntity {
 
     private String locale;
 
+    /** Special category declared during self-registration; null for everyone else. */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 40)
+    private TravellerCategory travellerCategory;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private VisitorSource source = VisitorSource.ADMIN;

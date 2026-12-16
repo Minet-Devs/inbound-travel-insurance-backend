@@ -2,6 +2,7 @@ package com.travel.insurance.visitor.dto;
 
 import com.travel.insurance.visitor.Gender;
 import com.travel.insurance.visitor.MaritalStatus;
+import com.travel.insurance.visitor.TravellerCategory;
 import com.travel.insurance.visitor.VisitorStatus;
 
 import java.math.BigDecimal;
@@ -40,6 +41,7 @@ public record VisitorResponse(
         String portOfEntry,
         String certificateSerialNumber,
         Instant createdDate,
-        Instant updatedDate
+        Instant updatedDate,
+        TravellerCategory travellerCategory
 ) {
 }

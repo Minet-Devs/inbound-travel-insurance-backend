@@ -55,9 +55,6 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class PublicPurchaseServiceImpl implements PublicPurchaseService {
 
-    /** Nationalities (ISO alpha-3) that need no eTA to enter Kenya: East African Community partner states. */
-    static final Set<String> ETA_EXEMPT_NATIONALITIES = Set.of("BDI", "COD", "KEN", "RWA", "SOM", "SSD", "TZA", "UGA");
-
     private static final Set<String> REASONS_FOR_TRAVEL =
             Set.of("TOURISM", "BUSINESS", "FAMILY", "CONFERENCE", "STUDY", "OTHER");
     private static final Pattern PASSPORT_NUMBER = Pattern.compile("^[A-Z0-9]{6,12}$");
@@ -87,7 +84,7 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
     @Override
     public EtaCheckResponse checkEta(EtaCheckRequest request) {
         String nationality = normalizeNationality(request.nationality());
-        if (ETA_EXEMPT_NATIONALITIES.contains(nationality)) {
+        if (InboundExemptions.COVER_EXEMPT_NATIONALITIES.contains(nationality)) {
             return new EtaCheckResponse(EtaStatus.PAID, null);
         }
         EtaVerificationClient.EtaResult result = verifyEta(normalizePassport(request.passportNumber()), nationality);
@@ -113,7 +110,7 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
         UploadedFileValidator.ValidatedFile face = fileValidator.validate(facePhoto, "Face photo",
                 Set.of(UploadedFileValidator.JPEG, UploadedFileValidator.PNG));
 
-        String etaReference = resolveEtaReference(passportNumber, nationality);
+        String etaReference = resolveEtaReference(request, passportNumber, nationality);
 
         boolean verified = Boolean.TRUE.equals(request.passportVerified());
         if (verified) {
@@ -133,7 +130,8 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
                 etaReference, null, null, null);
         VisitorResponse visitor = visitorService.createPendingForPublicPurchase(visitorRequest,
                 new PublicPurchaseDetails(request.passportExpiryDate(), verified,
-                        verified ? request.passportMrz().trim() : null, request.locale()));
+                        verified ? request.passportMrz().trim() : null, request.locale(),
+                        request.travellerCategory()));
 
         String faceRef = storeFile(visitor.id(), DocumentType.FACE_PHOTO, "face-photo", face);
         String bioRef = storeFile(visitor.id(), DocumentType.PASSPORT_BIO_PAGE, "passport-bio-page", bioPage);
@@ -358,6 +356,13 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
         if ("KEN".equals(nationality)) {
             throw new IllegalArgumentException("Kenyan citizens do not need inbound cover");
         }
+        if (InboundExemptions.COVER_EXEMPT_NATIONALITIES.contains(nationality)) {
+            throw new IllegalArgumentException(
+                    "Citizens of East African partner states are exempt and do not need inbound cover");
+        }
+        if (InboundExemptions.isPassportExempt(nationality, request.passportType())) {
+            throw new IllegalArgumentException("Holders of this type of passport are exempt and do not need inbound cover");
+        }
         if (nationality.length() != 3) {
             throw new IllegalArgumentException("Nationality must be an ISO 3166-1 alpha-3 code");
         }
@@ -400,8 +405,8 @@ public class PublicPurchaseServiceImpl implements PublicPurchaseService {
     }
 
     /** The eTA reference to record; a missing or unverifiable eTA only blocks the purchase when enforcement is on. */
-    private String resolveEtaReference(String passportNumber, String nationality) {
-        if (ETA_EXEMPT_NATIONALITIES.contains(nationality)) {
+    private String resolveEtaReference(PurchaseApplicationRequest request, String passportNumber, String nationality) {
+        if (InboundExemptions.isEtaExempt(nationality, request.travellerCategory(), request.dateIn(), request.dateOut())) {
             return null;
         }
         boolean enforce = properties.getEta().isEnforce();
