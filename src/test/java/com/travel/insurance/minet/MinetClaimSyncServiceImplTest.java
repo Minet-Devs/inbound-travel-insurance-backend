@@ -83,7 +83,7 @@ class MinetClaimSyncServiceImplTest {
     private VisitorResponse visitor() {
         return new VisitorResponse(visitorId, null, null, "Anna Smith", "7777", null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, Instant.now(), Instant.now());
+                null, null, null, Instant.now(), Instant.now(), null);
     }
 
     private InvoiceResponse invoice(String number, LocalDate issueDate, String total, LocalDate itemDate) {

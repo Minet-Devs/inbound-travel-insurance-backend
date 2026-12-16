@@ -70,7 +70,7 @@ class PublicPurchaseControllerTest {
         return new PurchaseApplicationRequest("Jane Mary Doe", "A1234567", LocalDate.of(2030, 5, 1), "GBR",
                 LocalDate.of(1990, 2, 14), Gender.FEMALE, MaritalStatus.SINGLE, "jane@example.com",
                 "+447700900123", "12 Example Street, London", LocalDate.of(2027, 1, 10), LocalDate.of(2027, 1, 24),
-                "TOURISM", null, null, null, null, false, null, "en");
+                "TOURISM", null, null, null, null, false, null, "en", null, null);
     }
 
     private MockMultipartFile applicationPart(PurchaseApplicationRequest request) throws Exception {
@@ -128,6 +128,24 @@ class PublicPurchaseControllerTest {
     }
 
     @Test
+    void createApplicationBindsThePassportTypeAndTravellerCategory() throws Exception {
+        PurchaseApplicationRequest b = application();
+        PurchaseApplicationRequest request = new PurchaseApplicationRequest(b.fullName(), b.passportNumber(),
+                b.passportExpiryDate(), b.nationality(), b.dateOfBirth(), b.gender(), b.maritalStatus(), b.email(),
+                b.phoneNumber(), b.address(), b.dateIn(), b.dateOut(), b.reasonForTravel(), null, null, null, null,
+                false, null, "en", PassportType.DIPLOMATIC,
+                com.travel.insurance.visitor.TravellerCategory.WORK_PERMIT);
+
+        mockMvc.perform(multipart("/api/v1/public/purchase/applications")
+                        .file(applicationPart(request))
+                        .file(new MockMultipartFile("passportBioPage", "p.jpg", "image/jpeg", JPEG))
+                        .file(new MockMultipartFile("facePhoto", "f.jpg", "image/jpeg", JPEG)))
+                .andExpect(status().isCreated());
+
+        verify(purchaseService).createApplication(eq(request), any(), any());
+    }
+
+    @Test
     void createApplicationRejectsAMissingFilePart() throws Exception {
         mockMvc.perform(multipart("/api/v1/public/purchase/applications")
                         .file(applicationPart(application()))
@@ -141,7 +159,7 @@ class PublicPurchaseControllerTest {
         PurchaseApplicationRequest invalid = new PurchaseApplicationRequest("", "A1234567", LocalDate.of(2030, 5, 1),
                 "GBR", LocalDate.of(1990, 2, 14), Gender.FEMALE, MaritalStatus.SINGLE, "not-an-email",
                 "+447700900123", "12 Example Street", LocalDate.of(2027, 1, 10), LocalDate.of(2027, 1, 24),
-                "TOURISM", null, null, null, null, false, null, "en");
+                "TOURISM", null, null, null, null, false, null, "en", null, null);
 
         mockMvc.perform(multipart("/api/v1/public/purchase/applications")
                         .file(applicationPart(invalid))

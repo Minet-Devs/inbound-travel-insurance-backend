@@ -807,7 +807,7 @@ class VisitorServiceImplTest {
         when(visitorRepository.save(any(Visitor.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         VisitorResponse response = visitorService.createPendingForPublicPurchase(request,
-                new PublicPurchaseDetails(LocalDate.of(2031, 1, 1), true, "MRZ-TEXT", "fr"));
+                new PublicPurchaseDetails(LocalDate.of(2031, 1, 1), true, "MRZ-TEXT", "fr", TravellerCategory.WORK_PERMIT));
 
         ArgumentCaptor<Visitor> saved = ArgumentCaptor.forClass(Visitor.class);
         verify(visitorRepository).save(saved.capture());

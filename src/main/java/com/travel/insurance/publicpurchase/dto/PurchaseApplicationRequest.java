@@ -1,6 +1,8 @@
 package com.travel.insurance.publicpurchase.dto;
 
+import com.travel.insurance.publicpurchase.PassportType;
 import com.travel.insurance.visitor.Gender;
+import com.travel.insurance.visitor.TravellerCategory;
 import com.travel.insurance.visitor.MaritalStatus;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -31,6 +33,8 @@ public record PurchaseApplicationRequest(
         String etaReference,
         Boolean passportVerified,
         String passportMrz,
-        @Pattern(regexp = "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$") String locale
+        @Pattern(regexp = "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$") String locale,
+        PassportType passportType,
+        TravellerCategory travellerCategory
 ) {
 }

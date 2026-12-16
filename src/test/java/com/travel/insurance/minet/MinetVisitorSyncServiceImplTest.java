@@ -142,7 +142,7 @@ class MinetVisitorSyncServiceImplTest {
                 "Anna Maria Louise Smith", "A1234567", LocalDate.of(1994, 7, 1), 32, Gender.FEMALE, "IND",
                 null, "a@example.com", "+254700000000", LocalDate.of(2026, 11, 6), null, null, null, null,
                 null, null, VisitorStatus.ACTIVE, null, null, null, null, null, null, null, null, "SP1",
-                Instant.now(), Instant.now());
+                Instant.now(), Instant.now(), null);
         when(visitorService.listForExport(insurerId, VisitorStatus.ACTIVE, from, to)).thenReturn(List.of(v));
 
         List<MinetVisitorRequest> rows = service.listForExport(insurerId, VisitorStatus.ACTIVE, from, to);
@@ -156,7 +156,7 @@ class MinetVisitorSyncServiceImplTest {
     void listForExportToleratesMissingNameAndGender() {
         VisitorResponse v = new VisitorResponse(visitorId, null, null, null, "A1", null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, Instant.now(), Instant.now());
+                null, null, null, null, null, Instant.now(), Instant.now(), null);
         when(visitorService.listForExport(null, null, null, null)).thenReturn(List.of(v));
 
         List<MinetVisitorRequest> rows = service.listForExport(null, null, null, null);
@@ -172,7 +172,7 @@ class MinetVisitorSyncServiceImplTest {
                 "Anna Maria Louise Smith", "A1234567", LocalDate.of(1994, 7, 1), 32, Gender.FEMALE, "IND",
                 null, "a@example.com", "+254700000000", LocalDate.of(2026, 11, 6), null, null, null, null,
                 null, null, VisitorStatus.ACTIVE, null, null, null, null, null, null, null, null, "SP1",
-                Instant.now(), Instant.now());
+                Instant.now(), Instant.now(), null);
         when(visitorService.getByCertificateSerialNumber("SP1")).thenReturn(v);
 
         MinetVisitorRequest member = service.getMemberByCertificateNumber("SP1");
@@ -195,7 +195,7 @@ class MinetVisitorSyncServiceImplTest {
     void listUnsentMembersMapsToMinetShape() {
         VisitorResponse v = new VisitorResponse(visitorId, null, null, "Anna Smith", "A1", null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, Instant.now(), Instant.now());
+                null, null, null, null, null, Instant.now(), Instant.now(), null);
         when(visitorService.takeNotSentToMinet(1000)).thenReturn(java.util.List.of(v));
 
         assertThat(service.listUnsentMembers(1000))

@@ -71,7 +71,8 @@ public class VisitorMapper {
                 visitor.getPortOfEntry(),
                 visitor.getCertificateSerialNumber(),
                 visitor.getCreatedDate(),
-                visitor.getUpdatedDate()
+                visitor.getUpdatedDate(),
+                visitor.getTravellerCategory()
         );
     }
 }
