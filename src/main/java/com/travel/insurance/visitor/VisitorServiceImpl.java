@@ -60,7 +60,6 @@ import java.util.UUID;
 public class VisitorServiceImpl implements VisitorService {
 
     private static final int MIN_COVER_DAYS = 1;
-    private static final int MAX_COVER_DAYS = 365;
 
     /**
      * Kenyan and EAC partner-state nationals are exempt from the inbound policy. Nationality arrives as
@@ -700,10 +699,10 @@ public class VisitorServiceImpl implements VisitorService {
             throw new IllegalArgumentException("Date out must not be before date in");
         }
         long days = ChronoUnit.DAYS.between(request.dateIn(), request.dateOut()) + 1;
-        if (days < MIN_COVER_DAYS || days > MAX_COVER_DAYS) {
+        if (days < MIN_COVER_DAYS) {
             throw new IllegalArgumentException(
-                    "Travel period of %d day(s) is not valid (must be between %d and %d days)"
-                            .formatted(days, MIN_COVER_DAYS, MAX_COVER_DAYS));
+                    "Travel period of %d day(s) is not valid (must be at least %d day)"
+                            .formatted(days, MIN_COVER_DAYS));
         }
     }
 

@@ -756,8 +756,8 @@ Policy
   are string-mapped enums. `dateIn`/`dateOut` is where the mandated cover
   period actually gets enforced: `VisitorServiceImpl` fetches the visitor's
   policy and rejects a create/update where `dateOut` is before `dateIn`, or
-  where the day span between them falls outside the allowed 1-to-365-day
-  range — `IllegalArgumentException` (→ 400) either way. It likewise rejects
+  where the day span between them is under 1 day (there is no maximum
+  travel period) — `IllegalArgumentException` (→ 400) either way. It likewise rejects
   (create and update, `IllegalArgumentException` → 400) a visitor whose `nationality`
   (an ISO 3166-1 alpha-3 code, matched case-insensitively) is `KEN` or an EAC
   partner state (`UGA`, `TZA`, `RWA`, `BDI`, `SSD`, `COD`), since those citizens
@@ -768,7 +768,7 @@ Policy
   `PolicyDocumentData`. The certificate's "Cover Period" no longer renders
   dates: it is the fixed text "On arrival (Validity as per ETA)" for every
   policy. `dateOut` remains the visitor's own declared travel end date, used
-  for the 1-to-365-day validation above and reporting. It also carries a
+  for the minimum-period validation above and reporting. It also carries a
   set of nullable border/payment-tracking attributes populated after
   onboarding: `paymentReference`, `premiumAmountPaid` (premium actually paid,
   `numeric(12,2)`, must be ≥ 0 with at most 2 decimals; accepted on
@@ -2449,7 +2449,7 @@ payment, which triggers the existing certificate email. Contract used by the VMI
     Replies in Tingg's ack format: `183` processed, `180` not processed.
 - **Server-side rules** (`PublicPurchaseServiceImpl.validate`): `KEN` rejected; passport `^[A-Z0-9]{6,12}$` (upper-cased);
   passport expiry ≥ `dateIn` + 6 months; `dateOfBirth` ≥ 1900-01-01 and past; `dateIn` ≥ today (Africa/Nairobi);
-  `dateOut` > `dateIn` (plus the existing 1–365 day cover rule in `VisitorServiceImpl`); E.164 phones; gender `MALE|FEMALE`;
+  `dateOut` > `dateIn` (plus the minimum 1-day cover rule in `VisitorServiceImpl`; no maximum); E.164 phones; gender `MALE|FEMALE`;
   reason for travel in `TOURISM BUSINESS FAMILY CONFERENCE STUDY OTHER`. Non-EAC nationals: the eTA is re-checked server-side;
   with `app.public-purchase.eta.enforce=true` `NOT_FOUND` → `400` and nothing is saved, but enforcement is **off by default**
   (the result is only recorded in `etaReference`, and an eTA source outage is ignored). EAC nationals (other than Kenya) are exempt from the eTA only,
