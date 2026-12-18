@@ -302,15 +302,17 @@ class VisitorServiceImplTest {
     }
 
     @Test
-    void createRejectsTravelPeriodExceedingTwelveMonths() {
+    void createAcceptsTravelPeriodExceedingTwelveMonths() {
         when(policyService.getEntityById(policyId)).thenReturn(samplePolicy());
+        when(visitorRepository.existsByPassportNumberHash(hashOf("P1234567"))).thenReturn(false);
+        when(visitorRepository.save(any(Visitor.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        VisitorRequest tooLong = requestWithTravelPeriod(LocalDate.of(2026, 1, 1), LocalDate.of(2027, 1, 1));
+        VisitorRequest longStay = requestWithTravelPeriod(LocalDate.of(2026, 1, 1), LocalDate.of(2027, 6, 1));
 
-        assertThatThrownBy(() -> visitorService.create(tooLong))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("365");
-        verify(visitorRepository, never()).save(any());
+        VisitorResponse response = visitorService.create(longStay);
+
+        assertThat(response.dateOut()).isEqualTo(LocalDate.of(2027, 6, 1));
+        verify(visitorRepository).save(any(Visitor.class));
     }
 
     private VisitorRequest requestWithNationality(String nationality) {
