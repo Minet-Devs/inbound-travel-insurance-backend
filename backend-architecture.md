@@ -913,10 +913,11 @@ Policy
   - `POST /{id}/discharge` (same roles and provider scoping as enhancements; 200) with
     `PreauthorizationDischargeRequest` (`dischargeDate` required, not before `treatmentDate` → 400; optional
     `note`, `medicalServiceId`, `preauthorizationItems` = final services) adds a discharge round
-    (`discharge = true`, `note`), adds its lines to `requestedAmount`, sets the pre-auth's `dischargeDate` and moves
+    (`discharge = true`, `note`), records its lines on the round only (**record only**: unlike an enhancement, they are not added to the pre-auth's `requestedAmount`), sets the pre-auth's `dischargeDate` and moves
     it to `DISCHARGE_REQUESTED`. 409 for outpatient/untyped requests or when not admitted.
   - `POST /{id}/decision` on `DISCHARGE_REQUESTED` accepts only `DISCHARGE_APPROVED` (decides the discharge
-    round's lines like any round and accumulates; declining all of them does not force `REJECTED`) or
+    round's lines like any round, but the round's approved amount stays on the round: the pre-auth's `approvedAmount` is unchanged;
+    declining all of them does not force `REJECTED`) or
     `PARTIALLY_APPROVED` = send back (reason required, else 400): the round's lines are declined, `dischargeDate`
     is cleared and earlier approvals stay; the provider can add more and request discharge again.
   - Conversion: an inpatient pre-auth converts to a claim only from `DISCHARGE_APPROVED`; outpatient/untyped

@@ -470,8 +470,9 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
     }
 
     /**
-     * Appends a new round with the given lines (none for a discharge request without final services) and adds
-     * their total to the pre-auth's requested amount.
+     * Appends a new round with the given lines (none for a discharge request without final services). An
+     * enhancement's total is added to the pre-auth's requested amount; a discharge round's final services are
+     * only recorded on the round, so the requested amount stays what was asked for the stay.
      */
     private void openRound(Preauthorization preauthorization, UUID medicalServiceId,
                            List<PreauthorizationItemRequest> items, boolean discharge, String note) {
@@ -497,7 +498,9 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         if (items != null && !items.isEmpty()) {
             saveItems(savedRound.getId(), items);
         }
-        preauthorization.setRequestedAmount(preauthorization.getRequestedAmount().add(roundRequested));
+        if (!discharge) {
+            preauthorization.setRequestedAmount(preauthorization.getRequestedAmount().add(roundRequested));
+        }
     }
 
     private PreauthorizationEnhancement originalRound(Preauthorization preauthorization) {
@@ -543,7 +546,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
                 preauthorizationEnhancementRepository.findAllByPreauthorizationIdOrderByRoundNumberAsc(id);
         PreauthorizationEnhancement round = rounds.isEmpty() ? null : rounds.get(rounds.size() - 1);
         BigDecimal approvedEarlier = rounds.stream()
-                .filter(r -> r != round && r.getApprovedAmount() != null)
+                .filter(r -> r != round && !r.isDischarge() && r.getApprovedAmount() != null)
                 .map(PreauthorizationEnhancement::getApprovedAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         List<PreauthorizationItem> items = round != null
@@ -719,11 +722,13 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
     /**
      * Decides the pending round. With service lines, each line gets its own decision and the round's
      * approved amount is the sum of the approved lines; without lines, the round is approved as a whole.
-     * The pre-auth's approved amount accumulates over rounds; a REJECTED decision zeroes it. Declining every
+     * The pre-auth's approved amount accumulates over enhancement rounds (never over a discharge round); a
+     * REJECTED decision zeroes it. Declining every
      * line of a pre-auth that has nothing approved from earlier rounds rejects it outright.
      *
-     * <p>Discharge review: approving decides the discharge round's final lines like any round (declining all of
-     * them does not reject the stay); sending it back declines those lines and clears the requested
+     * <p>Discharge review: approving decides the discharge round's final lines like any round, but they are
+     * record only: the pre-auth's requested and approved amounts do not change (declining all of them does not
+     * reject the stay); sending it back declines those lines and clears the requested
      * discharge date, leaving the earlier approvals in place.
      */
     private void applyDecision(Preauthorization preauthorization, PreauthorizationEnhancement round,
@@ -758,9 +763,11 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         UUID decidedBy = SecurityUtils.currentUser().map(AuthenticatedUser::userId).orElse(null);
         preauthorization.setStatus(status);
         preauthorization.setDecisionReason(request.reason());
-        preauthorization.setApprovedAmount(status == PreauthorizationStatus.REJECTED
-                ? BigDecimal.ZERO
-                : approvedEarlier.add(roundApproved));
+        if (status == PreauthorizationStatus.REJECTED) {
+            preauthorization.setApprovedAmount(BigDecimal.ZERO);
+        } else if (!dischargeReview) {
+            preauthorization.setApprovedAmount(approvedEarlier.add(roundApproved));
+        } // a discharge round's final services are recorded on the round only; the stay's approved amount stands
         preauthorization.setApprovedAmountInDollars(toDollars(preauthorization));
         preauthorization.setDecidedAt(now);
         preauthorization.setDecidedBy(decidedBy);
