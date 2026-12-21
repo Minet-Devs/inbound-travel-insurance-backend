@@ -1398,7 +1398,7 @@ class PreauthorizationServiceImplTest {
 
         assertThat(response.status()).isEqualTo(PreauthorizationStatus.DISCHARGE_REQUESTED);
         assertThat(response.dischargeDate()).isEqualTo(LocalDate.of(2026, 11, 25));
-        assertThat(response.requestedAmount()).isEqualByComparingTo("580.00");
+        assertThat(response.requestedAmount()).isEqualByComparingTo("500.00");
         org.mockito.ArgumentCaptor<PreauthorizationEnhancement> saved =
                 org.mockito.ArgumentCaptor.forClass(PreauthorizationEnhancement.class);
         verify(preauthorizationEnhancementRepository).save(saved.capture());
@@ -1448,7 +1448,7 @@ class PreauthorizationServiceImplTest {
     }
 
     @Test
-    void decideApprovesDischargeAndAccumulatesFinalLines() {
+    void decideApprovesDischargeAndRecordsFinalLinesWithoutChangingTheApprovedAmount() {
         Preauthorization requested = admittedInpatient(PreauthorizationStatus.DISCHARGE_REQUESTED);
         PreauthorizationEnhancement round1 = round(requested, 1, "500.00", "400.00");
         PreauthorizationEnhancement discharge = round(requested, 2, "80.00", null);
@@ -1463,8 +1463,10 @@ class PreauthorizationServiceImplTest {
                                 PreauthorizationItemDecision.APPROVED, null, null))));
 
         assertThat(response.status()).isEqualTo(PreauthorizationStatus.DISCHARGE_APPROVED);
-        assertThat(response.approvedAmount()).isEqualByComparingTo("480.00");
+        assertThat(response.approvedAmount()).isEqualByComparingTo("400.00");
+        assertThat(response.requestedAmount()).isEqualByComparingTo("500.00");
         assertThat(discharge.isDecided()).isTrue();
+        assertThat(discharge.getApprovedAmount()).isEqualByComparingTo("80.00");
     }
 
     @Test
