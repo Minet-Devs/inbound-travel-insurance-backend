@@ -42,6 +42,13 @@ public class VisitorBenefitController {
                 visitorBenefitService.provisionMissingCatalogBenefitsByPassportNumber(passportNumber));
     }
 
+    /** Cancels all of the visitor's cancellable benefits; returns all of the visitor's benefits. */
+    @PutMapping("/cancel-by-passport")
+    public ResponseEntity<List<VisitorBenefitResponse>> cancelByPassportNumber(
+            @RequestParam String passportNumber) {
+        return ResponseEntity.ok(visitorBenefitService.cancelByPassportNumber(passportNumber));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<VisitorBenefitResponse> getById(@PathVariable UUID id) {
         return ResponseEntity.ok(visitorBenefitService.getById(id));

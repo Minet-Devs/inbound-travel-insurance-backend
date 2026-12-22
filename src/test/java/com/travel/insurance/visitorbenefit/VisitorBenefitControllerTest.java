@@ -20,6 +20,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -66,6 +67,48 @@ class VisitorBenefitControllerTest {
                         .param("passportNumber", "UNKNOWN")
                         .with(csrf()))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @WithMockUser
+    void cancelByPassportReturnsUpdatedBenefits() throws Exception {
+        UUID visitorId = UUID.randomUUID();
+        when(visitorBenefitService.cancelByPassportNumber("P1234567"))
+                .thenReturn(List.of(new VisitorBenefitResponse(UUID.randomUUID(), visitorId, UUID.randomUUID(),
+                        "Medical", new BigDecimal("500.00"), BigDecimal.ZERO, new BigDecimal("500.00"),
+                        VisitorStatus.CANCELLED, Instant.now(), Instant.now(), java.time.LocalDate.now().plusDays(90))));
+
+        mockMvc.perform(put("/api/v1/visitor-benefits/cancel-by-passport")
+                        .param("passportNumber", "P1234567")
+                        .with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].status").value("CANCELLED"));
+
+        verify(visitorBenefitService).cancelByPassportNumber("P1234567");
+    }
+
+    @Test
+    @WithMockUser
+    void cancelByPassportReturns404ForUnknownPassport() throws Exception {
+        when(visitorBenefitService.cancelByPassportNumber("UNKNOWN"))
+                .thenThrow(new ResourceNotFoundException("Visitor", "UNKNOWN"));
+
+        mockMvc.perform(put("/api/v1/visitor-benefits/cancel-by-passport")
+                        .param("passportNumber", "UNKNOWN")
+                        .with(csrf()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @WithMockUser
+    void cancelByPassportReturns409WhenNothingCancellable() throws Exception {
+        when(visitorBenefitService.cancelByPassportNumber("P1234567"))
+                .thenThrow(new IllegalStateException("No cancellable benefits"));
+
+        mockMvc.perform(put("/api/v1/visitor-benefits/cancel-by-passport")
+                        .param("passportNumber", "P1234567")
+                        .with(csrf()))
+                .andExpect(status().isConflict());
     }
 
     @Test

@@ -37,6 +37,10 @@ import java.util.stream.Collectors;
 @Transactional
 public class VisitorBenefitServiceImpl implements VisitorBenefitService {
 
+    /** Terminal statuses a benefit cannot be cancelled out of. */
+    private static final Set<VisitorStatus> NON_CANCELLABLE_STATUSES =
+            EnumSet.of(VisitorStatus.EXPIRED, VisitorStatus.DEACTIVATED, VisitorStatus.CANCELLED);
+
     private final VisitorBenefitRepository visitorBenefitRepository;
     private final VisitorBenefitMapper visitorBenefitMapper;
     private final VisitorService visitorService;
@@ -162,9 +166,24 @@ public class VisitorBenefitServiceImpl implements VisitorBenefitService {
     }
 
     @Override
+    public List<VisitorBenefitResponse> cancelByPassportNumber(String passportNumber) {
+        Visitor visitor = visitorService.getEntityByPassportNumber(passportNumber);
+        List<VisitorBenefit> all = visitorBenefitRepository.findAllByVisitorId(visitor.getId());
+        List<VisitorBenefit> cancellable = all.stream()
+                .filter(visitorBenefit -> !NON_CANCELLABLE_STATUSES.contains(visitorBenefit.getStatus()))
+                .toList();
+        if (cancellable.isEmpty()) {
+            throw new IllegalStateException(
+                    "No cancellable benefits for visitor with passport number: " + passportNumber);
+        }
+        cancellable.forEach(visitorBenefit -> visitorBenefit.setStatus(VisitorStatus.CANCELLED));
+        return toResponses(all);
+    }
+
+    @Override
     public int expireDueBenefits(LocalDate today) {
         List<VisitorBenefit> due = visitorBenefitRepository.findAllByExpiryDateLessThanEqualAndStatusNotIn(
-                today, EnumSet.of(VisitorStatus.EXPIRED, VisitorStatus.DEACTIVATED));
+                today, EnumSet.of(VisitorStatus.EXPIRED, VisitorStatus.DEACTIVATED, VisitorStatus.CANCELLED));
         due.forEach(visitorBenefit -> visitorBenefit.setStatus(VisitorStatus.EXPIRED));
         return due.size();
     }

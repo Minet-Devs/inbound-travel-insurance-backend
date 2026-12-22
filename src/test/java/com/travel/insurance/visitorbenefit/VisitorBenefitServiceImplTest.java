@@ -193,6 +193,56 @@ class VisitorBenefitServiceImplTest {
         verify(visitorBenefitRepository, never()).saveAll(any());
     }
 
+    private VisitorBenefit benefitWithStatus(com.travel.insurance.visitor.VisitorStatus status) {
+        VisitorBenefit vb = new VisitorBenefit();
+        vb.setVisitorId(visitorId);
+        vb.setBenefitId(UUID.randomUUID());
+        vb.setLimitAmount(new BigDecimal("100.00"));
+        vb.setStatus(status);
+        return vb;
+    }
+
+    @Test
+    void cancelByPassportCancelsOnlyNonTerminalBenefits() {
+        visitor.setId(visitorId);
+        VisitorBenefit active = benefitWithStatus(com.travel.insurance.visitor.VisitorStatus.ACTIVE);
+        VisitorBenefit pending = benefitWithStatus(com.travel.insurance.visitor.VisitorStatus.PENDING);
+        VisitorBenefit expired = benefitWithStatus(com.travel.insurance.visitor.VisitorStatus.EXPIRED);
+        VisitorBenefit deactivated = benefitWithStatus(com.travel.insurance.visitor.VisitorStatus.DEACTIVATED);
+        when(visitorService.getEntityByPassportNumber("P1234567")).thenReturn(visitor);
+        when(visitorBenefitRepository.findAllByVisitorId(visitorId))
+                .thenReturn(List.of(active, pending, expired, deactivated));
+
+        List<VisitorBenefitResponse> responses = visitorBenefitService.cancelByPassportNumber("P1234567");
+
+        assertThat(active.getStatus()).isEqualTo(com.travel.insurance.visitor.VisitorStatus.CANCELLED);
+        assertThat(pending.getStatus()).isEqualTo(com.travel.insurance.visitor.VisitorStatus.CANCELLED);
+        assertThat(expired.getStatus()).isEqualTo(com.travel.insurance.visitor.VisitorStatus.EXPIRED);
+        assertThat(deactivated.getStatus()).isEqualTo(com.travel.insurance.visitor.VisitorStatus.DEACTIVATED);
+        assertThat(responses).hasSize(4);
+    }
+
+    @Test
+    void cancelByPassportThrowsWhenNothingIsCancellable() {
+        visitor.setId(visitorId);
+        when(visitorService.getEntityByPassportNumber("P1234567")).thenReturn(visitor);
+        when(visitorBenefitRepository.findAllByVisitorId(visitorId)).thenReturn(List.of(
+                benefitWithStatus(com.travel.insurance.visitor.VisitorStatus.CANCELLED),
+                benefitWithStatus(com.travel.insurance.visitor.VisitorStatus.EXPIRED)));
+
+        assertThatThrownBy(() -> visitorBenefitService.cancelByPassportNumber("P1234567"))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void cancelByPassportPropagatesNotFoundForUnknownPassport() {
+        when(visitorService.getEntityByPassportNumber("UNKNOWN"))
+                .thenThrow(new com.travel.insurance.common.exception.ResourceNotFoundException("Visitor", "UNKNOWN"));
+
+        assertThatThrownBy(() -> visitorBenefitService.cancelByPassportNumber("UNKNOWN"))
+                .isInstanceOf(com.travel.insurance.common.exception.ResourceNotFoundException.class);
+    }
+
     @Test
     void createSnapshotsLimitFromBenefitWhenNotProvided() {
         when(visitorService.getEntityById(visitorId)).thenReturn(visitor);
@@ -292,7 +342,8 @@ class VisitorBenefitServiceImplTest {
         java.time.LocalDate today = java.time.LocalDate.of(2027, 3, 22);
         when(visitorBenefitRepository.findAllByExpiryDateLessThanEqualAndStatusNotIn(
                 today, java.util.EnumSet.of(com.travel.insurance.visitor.VisitorStatus.EXPIRED,
-                        com.travel.insurance.visitor.VisitorStatus.DEACTIVATED)))
+                        com.travel.insurance.visitor.VisitorStatus.DEACTIVATED,
+                        com.travel.insurance.visitor.VisitorStatus.CANCELLED)))
                 .thenReturn(List.of(first, second));
 
         int count = visitorBenefitService.expireDueBenefits(today);

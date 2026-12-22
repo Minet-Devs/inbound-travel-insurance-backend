@@ -18,7 +18,8 @@ public class VisitorStatusChangedListener {
     public void onVisitorStatusChanged(VisitorStatusChangedEvent event) {
         visitorBenefitRepository.findAllByVisitorId(event.visitorId())
                 .stream()
-                .filter(visitorBenefit -> visitorBenefit.getStatus() != VisitorStatus.EXPIRED)
+                .filter(visitorBenefit -> visitorBenefit.getStatus() != VisitorStatus.EXPIRED
+                        && visitorBenefit.getStatus() != VisitorStatus.CANCELLED)
                 .forEach(visitorBenefit -> visitorBenefit.setStatus(event.newStatus()));
     }
 }

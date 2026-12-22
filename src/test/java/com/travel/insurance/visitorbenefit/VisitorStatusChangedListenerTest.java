@@ -66,4 +66,14 @@ class VisitorStatusChangedListenerTest {
         assertThat(expired.getStatus()).isEqualTo(VisitorStatus.EXPIRED);
         assertThat(active.getStatus()).isEqualTo(VisitorStatus.SUSPENDED);
     }
+
+    @Test
+    void doesNotOverwriteCancelledBenefits() {
+        VisitorBenefit cancelled = benefitWithStatus(VisitorStatus.CANCELLED);
+        when(visitorBenefitRepository.findAllByVisitorId(visitorId)).thenReturn(List.of(cancelled));
+
+        listener.onVisitorStatusChanged(new VisitorStatusChangedEvent(visitorId, VisitorStatus.ACTIVE));
+
+        assertThat(cancelled.getStatus()).isEqualTo(VisitorStatus.CANCELLED);
+    }
 }

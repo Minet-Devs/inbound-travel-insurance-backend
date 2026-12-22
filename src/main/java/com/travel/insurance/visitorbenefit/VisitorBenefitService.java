@@ -33,6 +33,14 @@ public interface VisitorBenefitService {
     /** Same as {@link #provisionMissingCatalogBenefitsByPassportNumber}, for the visitor with this id. */
     List<VisitorBenefitResponse> provisionMissingCatalogBenefits(UUID visitorId);
 
+    /**
+     * Sets every benefit of the visitor with this passport number to {@code CANCELLED} (terminal) and
+     * returns all of the visitor's benefits. Benefits already EXPIRED, DEACTIVATED or CANCELLED are left
+     * alone. Throws {@code ResourceNotFoundException} when no visitor has the passport number, and
+     * {@code IllegalStateException} (409) when none of the benefits can be cancelled.
+     */
+    List<VisitorBenefitResponse> cancelByPassportNumber(String passportNumber);
+
     VisitorBenefitResponse getById(UUID id);
 
     Page<VisitorBenefitResponse> list(UUID visitorId, Pageable pageable);
