@@ -43,7 +43,7 @@ class VisitorBenefitControllerTest {
         when(visitorBenefitService.provisionMissingCatalogBenefitsByPassportNumber("P1234567"))
                 .thenReturn(List.of(new VisitorBenefitResponse(UUID.randomUUID(), visitorId, benefitId,
                         "Medical", new BigDecimal("500.00"), BigDecimal.ZERO, new BigDecimal("500.00"),
-                        VisitorStatus.ACTIVE, Instant.now(), Instant.now())));
+                        VisitorStatus.ACTIVE, Instant.now(), Instant.now(), java.time.LocalDate.now().plusDays(90))));
 
         mockMvc.perform(post("/api/v1/visitor-benefits/by-passport")
                         .param("passportNumber", "P1234567")

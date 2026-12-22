@@ -21,7 +21,8 @@ public class VisitorBenefitMapper {
                 limitAmount.subtract(utilizedAmount),
                 visitorBenefit.getStatus(),
                 visitorBenefit.getCreatedDate(),
-                visitorBenefit.getUpdatedDate()
+                visitorBenefit.getUpdatedDate(),
+                visitorBenefit.getExpiryDate()
         );
     }
 }

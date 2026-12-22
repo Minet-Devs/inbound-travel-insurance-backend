@@ -5,6 +5,7 @@ import com.travel.insurance.visitorbenefit.dto.VisitorBenefitResponse;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
@@ -43,4 +44,10 @@ public interface VisitorBenefitService {
     void delete(UUID id);
 
     VisitorBenefit getEntityById(UUID id);
+
+    /**
+     * Marks every benefit whose {@code expiryDate} is on or before {@code today} as {@code EXPIRED}
+     * (benefits already EXPIRED or DEACTIVATED are left alone). Returns how many were changed.
+     */
+    int expireDueBenefits(LocalDate today);
 }

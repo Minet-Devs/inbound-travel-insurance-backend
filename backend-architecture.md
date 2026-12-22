@@ -232,7 +232,7 @@ com.travel.insurance/
 │   ├── VisitorBenefitService.java          # Interface
 │   ├── VisitorBenefitServiceImpl.java
 │   ├── VisitorBenefitRepository.java
-│   ├── VisitorBenefit.java                 # visitorId, benefitId, limitAmount
+│   ├── VisitorBenefit.java                 # visitorId, benefitId, limitAmount, expiryDate (dateIn + 90d)
 │   ├── VisitorCreatedListener.java         # seeds visitor benefits from the
 │   │                                       # catalog on VisitorCreatedEvent
 │   ├── VisitorBenefitMapper.java
@@ -869,6 +869,8 @@ Policy
   `visitorbenefit.VisitorCreatedListener` consumes to create one
   `VisitorBenefit` per global `Benefit` (each snapshotting the catalog
   `limitAmount` and taking the visitor's current status, `ACTIVE` by default). Every status change is mirrored onto the visitor's `VisitorBenefit` rows by `visitorbenefit.VisitorStatusChangedListener`, so activating a visitor activates all of its benefits.
+  Each `VisitorBenefit` carries an `expiryDate` (also in `VisitorBenefitResponse`) set to the visitor's `dateIn` plus 90 days (`VisitorBenefit.expiryDateFor`), stamped wherever benefits are created or re-applied (listener, bulk provisioning, backfill, create/update endpoints); migration backfills existing rows.
+  Benefit expiry: `VisitorBenefitExpiryJob` (`@Scheduled` daily, `app.visitor-benefit.expiry-job.cron`, default `0 5 0 * * *`; disable with `app.visitor-benefit.expiry-job.enabled=false`) calls `VisitorBenefitService.expireDueBenefits(today)`, which sets any benefit with `expiryDate <= today` to the benefit-only status `EXPIRED` (new `VisitorStatus` value, terminal, no transitions). `DEACTIVATED` benefits are left alone, and `VisitorStatusChangedListener` no longer overwrites `EXPIRED` benefits.
   The listener skips benefits already
   assigned to the visitor, so it is idempotent. Further benefits can still be
   attached explicitly via the `VisitorBenefit` endpoints.

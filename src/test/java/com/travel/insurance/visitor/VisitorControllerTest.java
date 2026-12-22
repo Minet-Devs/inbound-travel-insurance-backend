@@ -89,7 +89,7 @@ class VisitorControllerTest {
         return new VisitorBenefitResponse(UUID.randomUUID(), visitorId, benefitId,
                 "Medical Expenses", new BigDecimal("100000.00"), BigDecimal.ZERO,
                 new BigDecimal("100000.00"), VisitorStatus.PENDING,
-                Instant.now(), Instant.now());
+                Instant.now(), Instant.now(), java.time.LocalDate.now().plusDays(90));
     }
 
     @Test

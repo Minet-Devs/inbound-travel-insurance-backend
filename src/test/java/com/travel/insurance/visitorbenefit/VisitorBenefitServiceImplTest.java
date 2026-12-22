@@ -63,6 +63,7 @@ class VisitorBenefitServiceImplTest {
         benefitId = UUID.randomUUID();
         visitor = new Visitor();
         visitor.setPolicyId(UUID.randomUUID());
+        visitor.setDateIn(java.time.LocalDate.of(2026, 1, 1));
         benefit = new Benefit();
         benefit.setBenefitName("Medical Expenses");
         benefit.setLimitAmount(new BigDecimal("100000.00"));
@@ -72,6 +73,7 @@ class VisitorBenefitServiceImplTest {
     void provisionCatalogBenefitsInsertsEveryCatalogBenefitPerVisitorInOneBatchAndPublishesEvents() {
         UUID otherVisitorId = UUID.randomUUID();
         Visitor other = new Visitor();
+        other.setDateIn(java.time.LocalDate.of(2026, 2, 1));
         visitor.setVisitorStatus(com.travel.insurance.visitor.VisitorStatus.ACTIVE);
         other.setVisitorStatus(com.travel.insurance.visitor.VisitorStatus.PENDING);
         visitor.setId(visitorId);
@@ -92,6 +94,10 @@ class VisitorBenefitServiceImplTest {
                 .extracting(VisitorBenefit::getStatus).containsOnly(com.travel.insurance.visitor.VisitorStatus.ACTIVE);
         assertThat(saved.getValue()).filteredOn(vb -> vb.getVisitorId().equals(otherVisitorId))
                 .extracting(VisitorBenefit::getStatus).containsOnly(com.travel.insurance.visitor.VisitorStatus.PENDING);
+        assertThat(saved.getValue()).filteredOn(vb -> vb.getVisitorId().equals(visitorId))
+                .extracting(VisitorBenefit::getExpiryDate).containsOnly(java.time.LocalDate.of(2026, 4, 1));
+        assertThat(saved.getValue()).filteredOn(vb -> vb.getVisitorId().equals(otherVisitorId))
+                .extracting(VisitorBenefit::getExpiryDate).containsOnly(java.time.LocalDate.of(2026, 5, 2));
         verify(benefitService, org.mockito.Mockito.times(1)).listAll();
         verify(visitorService, org.mockito.Mockito.never()).getEntityById(any());
         verify(eventPublisher).publishEvent(new VisitorBenefitAssignedEvent(visitorId));
@@ -203,6 +209,7 @@ class VisitorBenefitServiceImplTest {
         assertThat(response.visitorId()).isEqualTo(visitorId);
         assertThat(response.benefitId()).isEqualTo(benefitId);
         assertThat(response.benefitName()).isEqualTo("Medical Expenses");
+        assertThat(response.expiryDate()).isEqualTo(java.time.LocalDate.of(2026, 4, 1));
         verify(eventPublisher).publishEvent(new VisitorBenefitAssignedEvent(visitor.getId()));
     }
 
@@ -274,5 +281,24 @@ class VisitorBenefitServiceImplTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(benefitId.toString());
         verify(visitorBenefitRepository, never()).save(any());
+    }
+
+    @Test
+    void expireDueBenefitsMarksDueBenefitsExpiredAndReturnsCount() {
+        VisitorBenefit first = new VisitorBenefit();
+        first.setStatus(com.travel.insurance.visitor.VisitorStatus.ACTIVE);
+        VisitorBenefit second = new VisitorBenefit();
+        second.setStatus(com.travel.insurance.visitor.VisitorStatus.SUSPENDED);
+        java.time.LocalDate today = java.time.LocalDate.of(2027, 3, 22);
+        when(visitorBenefitRepository.findAllByExpiryDateLessThanEqualAndStatusNotIn(
+                today, java.util.EnumSet.of(com.travel.insurance.visitor.VisitorStatus.EXPIRED,
+                        com.travel.insurance.visitor.VisitorStatus.DEACTIVATED)))
+                .thenReturn(List.of(first, second));
+
+        int count = visitorBenefitService.expireDueBenefits(today);
+
+        assertThat(count).isEqualTo(2);
+        assertThat(List.of(first, second)).extracting(VisitorBenefit::getStatus)
+                .containsOnly(com.travel.insurance.visitor.VisitorStatus.EXPIRED);
     }
 }
