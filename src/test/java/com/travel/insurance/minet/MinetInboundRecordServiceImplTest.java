@@ -272,6 +272,6 @@ class MinetInboundRecordServiceImplTest {
 
     private VisitorBenefitResponse benefit(UUID benefitId, String name) {
         return new VisitorBenefitResponse(UUID.randomUUID(), visitorId, benefitId, name, null, null, null, null,
-                null, null);
+                null, null, java.time.LocalDate.now().plusDays(90));
     }
 }

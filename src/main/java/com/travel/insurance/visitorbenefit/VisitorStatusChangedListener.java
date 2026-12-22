@@ -1,5 +1,6 @@
 package com.travel.insurance.visitorbenefit;
 
+import com.travel.insurance.visitor.VisitorStatus;
 import com.travel.insurance.visitor.VisitorStatusChangedEvent;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
@@ -16,6 +17,8 @@ public class VisitorStatusChangedListener {
     @Transactional
     public void onVisitorStatusChanged(VisitorStatusChangedEvent event) {
         visitorBenefitRepository.findAllByVisitorId(event.visitorId())
+                .stream()
+                .filter(visitorBenefit -> visitorBenefit.getStatus() != VisitorStatus.EXPIRED)
                 .forEach(visitorBenefit -> visitorBenefit.setStatus(event.newStatus()));
     }
 }

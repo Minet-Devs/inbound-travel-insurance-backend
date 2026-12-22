@@ -43,7 +43,7 @@ class MemberStatementPdfRendererTest {
         MemberStatementPdfRenderer renderer = newRenderer();
         VisitorBenefitResponse benefit = new VisitorBenefitResponse(UUID.randomUUID(), UUID.randomUUID(),
                 UUID.randomUUID(), "Medical Expenses", new BigDecimal("20000.00"), new BigDecimal("500.00"),
-                new BigDecimal("19500.00"), VisitorStatus.ACTIVE, Instant.now(), Instant.now());
+                new BigDecimal("19500.00"), VisitorStatus.ACTIVE, Instant.now(), Instant.now(), java.time.LocalDate.now().plusDays(90));
         MemberStatementTransaction transaction = new MemberStatementTransaction(
                 UUID.randomUUID(), LocalDate.of(2026, 6, 1), UUID.randomUUID(), "Medical Expenses",
                 new BigDecimal("500.00"), UUID.randomUUID(), "Nairobi Hospital");

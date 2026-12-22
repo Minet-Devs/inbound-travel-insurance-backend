@@ -16,6 +16,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -50,6 +51,7 @@ class VisitorCreatedListenerTest {
     void setUp() {
         Visitor visitor = new Visitor();
         visitor.setVisitorStatus(VisitorStatus.ACTIVE);
+        visitor.setDateIn(LocalDate.of(2026, 1, 1));
         lenient().when(visitorService.getEntityById(visitorId)).thenReturn(visitor);
     }
 
@@ -70,10 +72,13 @@ class VisitorCreatedListenerTest {
         verify(visitorBenefitRepository, times(2)).save(captor.capture());
         assertThat(captor.getAllValues())
                 .extracting(VisitorBenefit::getVisitorId, VisitorBenefit::getBenefitId,
-                        VisitorBenefit::getLimitAmount, VisitorBenefit::getStatus)
+                        VisitorBenefit::getLimitAmount, VisitorBenefit::getStatus,
+                        VisitorBenefit::getExpiryDate)
                 .containsExactly(
-                        tuple(visitorId, medical.id(), new BigDecimal("20000.00"), VisitorStatus.ACTIVE),
-                        tuple(visitorId, repatriation.id(), new BigDecimal("5000.00"), VisitorStatus.ACTIVE));
+                        tuple(visitorId, medical.id(), new BigDecimal("20000.00"), VisitorStatus.ACTIVE,
+                                LocalDate.of(2026, 4, 1)),
+                        tuple(visitorId, repatriation.id(), new BigDecimal("5000.00"), VisitorStatus.ACTIVE,
+                                LocalDate.of(2026, 4, 1)));
     }
 
     @Test

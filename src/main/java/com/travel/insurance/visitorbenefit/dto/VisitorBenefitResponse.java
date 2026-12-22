@@ -4,6 +4,7 @@ import com.travel.insurance.visitor.VisitorStatus;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.UUID;
 
 public record VisitorBenefitResponse(
@@ -16,6 +17,7 @@ public record VisitorBenefitResponse(
         BigDecimal balance,
         VisitorStatus status,
         Instant createdDate,
-        Instant updatedDate
+        Instant updatedDate,
+        LocalDate expiryDate
 ) {
 }

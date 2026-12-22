@@ -106,6 +106,10 @@ app:
   visitor-trend:
     # Day visitor data started streaming in; trend-by-insurer buckets before it are dropped.
     data-start-date: ${APP_VISITOR_TREND_DATA_START_DATE:2026-10-05}
+  visitor-benefit:
+    expiry-job:
+      enabled: ${VISITOR_BENEFIT_EXPIRY_JOB_ENABLED:true}
+      cron: ${VISITOR_BENEFIT_EXPIRY_JOB_CRON:0 5 0 * * *}
   visitor-age:
     backfill:
       # One-off: enable for exactly one deploy to fill visitors.age for

@@ -145,7 +145,7 @@ class MemberStatementServiceImplTest {
         when(policyService.getEntityById(policyId)).thenReturn(policy);
         VisitorBenefitResponse benefit = new VisitorBenefitResponse(UUID.randomUUID(), visitorId, benefitId,
                 "Medical Expenses", new BigDecimal("100000.00"), new BigDecimal("38000.00"),
-                new BigDecimal("62000.00"), VisitorStatus.ACTIVE, Instant.now(), Instant.now());
+                new BigDecimal("62000.00"), VisitorStatus.ACTIVE, Instant.now(), Instant.now(), java.time.LocalDate.now().plusDays(90));
         when(visitorBenefitService.listAllByVisitor(any())).thenReturn(List.of(benefit));
         when(claimService.listByVisitor(any())).thenReturn(List.of());
         when(pdfRenderer.render(any())).thenReturn(new byte[]{1});

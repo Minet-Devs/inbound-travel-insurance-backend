@@ -37,6 +37,7 @@ public class VisitorCreatedListener {
             visitorBenefit.setBenefitId(benefit.id());
             visitorBenefit.setLimitAmount(benefit.limitAmount());
             visitorBenefit.setStatus(visitor.getVisitorStatus());
+            visitorBenefit.setExpiryDate(VisitorBenefit.expiryDateFor(visitor));
             visitorBenefitRepository.save(visitorBenefit);
         }
     }

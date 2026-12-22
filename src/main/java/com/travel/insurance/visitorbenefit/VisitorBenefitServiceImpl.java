@@ -19,8 +19,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import com.travel.insurance.visitor.VisitorStatus;
+
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -77,6 +81,7 @@ public class VisitorBenefitServiceImpl implements VisitorBenefitService {
                 visitorBenefit.setBenefitId(benefit.id());
                 visitorBenefit.setLimitAmount(benefit.limitAmount());
                 visitorBenefit.setStatus(visitor.getVisitorStatus());
+                visitorBenefit.setExpiryDate(VisitorBenefit.expiryDateFor(visitor));
                 toSave.add(visitorBenefit);
             }
         }
@@ -110,6 +115,7 @@ public class VisitorBenefitServiceImpl implements VisitorBenefitService {
             visitorBenefit.setBenefitId(benefit.id());
             visitorBenefit.setLimitAmount(benefit.limitAmount());
             visitorBenefit.setStatus(visitor.getVisitorStatus());
+            visitorBenefit.setExpiryDate(VisitorBenefit.expiryDateFor(visitor));
             toSave.add(visitorBenefit);
         }
         List<VisitorBenefit> all = new ArrayList<>(existing);
@@ -153,6 +159,14 @@ public class VisitorBenefitServiceImpl implements VisitorBenefitService {
         }
         applyRequest(visitorBenefit, request, benefit, visitor);
         return visitorBenefitMapper.toResponse(visitorBenefit, benefit.getBenefitName(), utilizedAmountFor(visitorBenefit));
+    }
+
+    @Override
+    public int expireDueBenefits(LocalDate today) {
+        List<VisitorBenefit> due = visitorBenefitRepository.findAllByExpiryDateLessThanEqualAndStatusNotIn(
+                today, EnumSet.of(VisitorStatus.EXPIRED, VisitorStatus.DEACTIVATED));
+        due.forEach(visitorBenefit -> visitorBenefit.setStatus(VisitorStatus.EXPIRED));
+        return due.size();
     }
 
     @Override
@@ -206,6 +220,7 @@ public class VisitorBenefitServiceImpl implements VisitorBenefitService {
         visitorBenefit.setLimitAmount(
                 request.limitAmount() != null ? request.limitAmount() : benefit.getLimitAmount());
         visitorBenefit.setStatus(visitor.getVisitorStatus());
+        visitorBenefit.setExpiryDate(VisitorBenefit.expiryDateFor(visitor));
     }
 
     private record VisitorBenefitKey(UUID visitorId, UUID benefitId) {

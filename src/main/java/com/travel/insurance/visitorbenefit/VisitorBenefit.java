@@ -1,6 +1,7 @@
 package com.travel.insurance.visitorbenefit;
 
 import com.travel.insurance.common.domain.BaseEntity;
+import com.travel.insurance.visitor.Visitor;
 import com.travel.insurance.visitor.VisitorStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -14,6 +15,7 @@ import org.hibernate.annotations.SQLDelete;
 import org.hibernate.annotations.SQLRestriction;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @Entity
@@ -24,6 +26,13 @@ import java.util.UUID;
 @Setter
 @NoArgsConstructor
 public class VisitorBenefit extends BaseEntity {
+
+    /** Days after the visitor's {@code dateIn} that a benefit stays valid. */
+    public static final int VALIDITY_DAYS = 90;
+
+    public static LocalDate expiryDateFor(Visitor visitor) {
+        return visitor.getDateIn().plusDays(VALIDITY_DAYS);
+    }
 
     @Column(nullable = false)
     private UUID visitorId;
@@ -37,4 +46,7 @@ public class VisitorBenefit extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private VisitorStatus status = VisitorStatus.PENDING;
+
+    @Column(nullable = false)
+    private LocalDate expiryDate;
 }

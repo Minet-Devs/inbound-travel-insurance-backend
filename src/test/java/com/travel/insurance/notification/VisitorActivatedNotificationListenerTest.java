@@ -147,7 +147,7 @@ class VisitorActivatedNotificationListenerTest {
         return List.of(new VisitorBenefitResponse(UUID.randomUUID(), visitorId, catalogBenefitId,
                 "Medical Expenses", new BigDecimal("20000.00"), BigDecimal.ZERO,
                 new BigDecimal("20000.00"),
-                VisitorStatus.ACTIVE, Instant.now(), Instant.now()));
+                VisitorStatus.ACTIVE, Instant.now(), Instant.now(), java.time.LocalDate.now().plusDays(90)));
     }
 
     @Test
@@ -241,7 +241,7 @@ class VisitorActivatedNotificationListenerTest {
                 new VisitorBenefitResponse(UUID.randomUUID(), visitorId, catalogBenefitId,
                         "Medical Expenses", new BigDecimal("20000.00"), BigDecimal.ZERO,
                         new BigDecimal("20000.00"),
-                        VisitorStatus.ACTIVE, Instant.now(), Instant.now())));
+                        VisitorStatus.ACTIVE, Instant.now(), Instant.now(), java.time.LocalDate.now().plusDays(90))));
         when(insurerService.getEntityById(insurerId)).thenReturn(insurer);
         when(renderer.renderPdf(any(PolicyDocumentData.class))).thenReturn("%PDF-1.4".getBytes());
         when(premiumReceiptService.calculateTotalPremium()).thenReturn(new BigDecimal("44"));
