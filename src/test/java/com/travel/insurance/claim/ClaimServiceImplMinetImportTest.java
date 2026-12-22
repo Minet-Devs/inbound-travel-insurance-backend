@@ -90,13 +90,16 @@ class ClaimServiceImplMinetImportTest {
     private final UUID providerId = UUID.randomUUID();
     private final UUID diagnosisId = UUID.randomUUID();
 
+    @Mock
+    private com.travel.insurance.visitorbenefit.VisitorBenefitExpiryService visitorBenefitExpiryService;
+
     @BeforeEach
     void setUp() {
         claimService = new ClaimServiceImpl(
                 claimRepository, new ClaimMapper(), policyService, benefitService,
                 visitorService, insurerService, serviceProviderService, invoiceService,
                 medicalServiceService, icd11CodeService, procedureService,
-                currencyConversionService, eventPublisher, preauthorizationService, applicationEventPublisher, new ActorContext());
+                currencyConversionService, eventPublisher, preauthorizationService, applicationEventPublisher, new ActorContext(), visitorBenefitExpiryService);
         Visitor visitor = new Visitor();
         visitor.setId(visitorId);
         visitor.setPolicyId(policyId);
