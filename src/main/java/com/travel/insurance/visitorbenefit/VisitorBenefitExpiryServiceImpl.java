@@ -21,6 +21,10 @@ public class VisitorBenefitExpiryServiceImpl implements VisitorBenefitExpiryServ
             return;
         }
         visitorBenefitRepository.findByVisitorIdAndBenefitId(visitorId, benefitId).ifPresent(visitorBenefit -> {
+            if (visitorBenefit.getStatus() == VisitorStatus.CANCELLED) {
+                throw new IllegalStateException(
+                        "Benefit cancelled for visitor " + visitorId + ": " + benefitId);
+            }
             // the date check covers the gap before the daily expiry job has flipped the status
             boolean expired = visitorBenefit.getStatus() == VisitorStatus.EXPIRED
                     || !visitorBenefit.getExpiryDate().isAfter(LocalDate.now());

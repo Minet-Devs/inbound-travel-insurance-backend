@@ -45,6 +45,15 @@ class VisitorBenefitExpiryServiceImplTest {
     }
 
     @Test
+    void rejectsCancelledBenefitEvenWhenNotYetExpired() {
+        givenBenefit(VisitorStatus.CANCELLED, LocalDate.now().plusDays(30));
+
+        assertThatThrownBy(() -> service.assertNotExpired(visitorId, benefitId))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Benefit cancelled");
+    }
+
+    @Test
     void rejectsBenefitWhoseExpiryDateIsTodayEvenBeforeTheJobRuns() {
         givenBenefit(VisitorStatus.ACTIVE, LocalDate.now());
 
