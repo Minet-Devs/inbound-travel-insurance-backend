@@ -884,6 +884,16 @@ Policy
   returns `200` with all of the visitor's benefits. It is idempotent; when at
   least one benefit was created it publishes a `VisitorBenefitAssignedEvent`,
   so an `ACTIVE` visitor who was never emailed gets the activation email.
+- A visitor's benefits can be cancelled by passport number with
+  `PUT /api/v1/visitor-benefits/cancel-by-passport?passportNumber=…`
+  (`VisitorBenefitService.cancelByPassportNumber`). It resolves the visitor
+  via `VisitorService.getEntityByPassportNumber` (404 if unknown), sets every
+  benefit that is not already `EXPIRED`, `DEACTIVATED` or `CANCELLED` to the
+  benefit-only status `CANCELLED` (new `VisitorStatus` value, terminal, no
+  transitions, never a manual visitor transition), and returns `200` with all of
+  the visitor's benefits. It returns `409` when none could be cancelled.
+  `VisitorStatusChangedListener` and the expiry job leave `CANCELLED` benefits
+  untouched.
 - A **VisitorBenefit** assigns a global catalog benefit to a visitor. It
   carries `visitorId`, `benefitId`, and its own `limitAmount` — snapshotted
   from the `Benefit` at assignment time unless an explicit limit is supplied —
