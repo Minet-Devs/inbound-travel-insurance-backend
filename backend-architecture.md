@@ -871,7 +871,7 @@ Policy
   `limitAmount` and taking the visitor's current status, `ACTIVE` by default). Every status change is mirrored onto the visitor's `VisitorBenefit` rows by `visitorbenefit.VisitorStatusChangedListener`, so activating a visitor activates all of its benefits.
   Each `VisitorBenefit` carries an `expiryDate` (also in `VisitorBenefitResponse`) set to the visitor's `dateIn` plus 90 days (`VisitorBenefit.expiryDateFor`), stamped wherever benefits are created or re-applied (listener, bulk provisioning, backfill, create/update endpoints); migration backfills existing rows.
   Benefit expiry: `VisitorBenefitExpiryJob` (`@Scheduled` daily, `app.visitor-benefit.expiry-job.cron`, default `0 5 0 * * *`; disable with `app.visitor-benefit.expiry-job.enabled=false`) calls `VisitorBenefitService.expireDueBenefits(today)`, which sets any benefit with `expiryDate <= today` to the benefit-only status `EXPIRED` (new `VisitorStatus` value, terminal, no transitions). `DEACTIVATED` benefits are left alone, and `VisitorStatusChangedListener` no longer overwrites `EXPIRED` benefits.
-  Expired benefits block new work: `VisitorBenefitExpiryService.assertNotExpired(visitorId, benefitId)` (separate from `VisitorBenefitService` to avoid a cycle with `ClaimService`) throws `IllegalStateException` (409) when the benefit is `EXPIRED` or its `expiryDate` has been reached (so it holds before the daily job runs). It is called from preauthorization create/update, claim create and preauthorization-to-claim conversion. Minet imports and offline approvals record events that already happened and are not blocked.
+  Expired benefits block new work: `VisitorBenefitExpiryService.assertNotExpired(visitorId, benefitId)` (separate from `VisitorBenefitService` to avoid a cycle with `ClaimService`) throws `IllegalStateException` (409) when the benefit is `CANCELLED`, is `EXPIRED`, or its `expiryDate` has been reached (so it holds before the daily job runs). It is called from preauthorization create/update, claim create and preauthorization-to-claim conversion. Minet imports and offline approvals record events that already happened and are not blocked.
   The listener skips benefits already
   assigned to the visitor, so it is idempotent. Further benefits can still be
   attached explicitly via the `VisitorBenefit` endpoints.
@@ -893,7 +893,7 @@ Policy
   transitions, never a manual visitor transition), and returns `200` with all of
   the visitor's benefits. It returns `409` when none could be cancelled.
   `VisitorStatusChangedListener` and the expiry job leave `CANCELLED` benefits
-  untouched.
+  untouched, and `assertNotExpired` blocks new claims and preauthorizations on them (409).
 - A **VisitorBenefit** assigns a global catalog benefit to a visitor. It
   carries `visitorId`, `benefitId`, and its own `limitAmount` — snapshotted
   from the `Benefit` at assignment time unless an explicit limit is supplied —

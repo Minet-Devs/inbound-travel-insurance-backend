@@ -9,8 +9,8 @@ import java.util.UUID;
 public interface VisitorBenefitExpiryService {
 
     /**
-     * Throws {@code IllegalStateException} (409) when the visitor's benefit is {@code EXPIRED} or its
-     * {@code expiryDate} has been reached. Does nothing when the visitor holds no such benefit.
+     * Throws {@code IllegalStateException} (409) when the visitor's benefit is {@code CANCELLED}, is
+     * {@code EXPIRED}, or its {@code expiryDate} has been reached. Does nothing when the visitor holds no such benefit.
      */
     void assertNotExpired(UUID visitorId, UUID benefitId);
 }
