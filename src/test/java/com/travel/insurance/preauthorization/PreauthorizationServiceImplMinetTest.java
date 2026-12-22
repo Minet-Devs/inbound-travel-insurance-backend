@@ -82,13 +82,16 @@ class PreauthorizationServiceImplMinetTest {
     private final UUID benefitId = UUID.randomUUID();
     private final UUID providerId = UUID.randomUUID();
 
+    @Mock
+    private com.travel.insurance.visitorbenefit.VisitorBenefitExpiryService visitorBenefitExpiryService;
+
     @BeforeEach
     void setUp() {
         service = new PreauthorizationServiceImpl(
                 preauthorizationRepository, preauthorizationEnhancementRepository, preauthorizationItemRepository,
                 new PreauthorizationMapper(), policyService, benefitService, visitorService, icd11CodeService,
                 serviceProviderService, insurerService, medicalServiceService, eventPublisher,
-                currencyConversionService, minetPreauthOutbox, new ActorContext());
+                currencyConversionService, minetPreauthOutbox, new ActorContext(), visitorBenefitExpiryService);
         Visitor visitor = new Visitor();
         visitor.setId(visitorId);
         visitor.setPolicyId(policyId);

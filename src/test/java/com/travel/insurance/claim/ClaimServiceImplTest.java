@@ -152,13 +152,16 @@ class ClaimServiceImplTest {
 
     private static final BigDecimal KES_TO_USD = new BigDecimal("0.0077");
 
+    @Mock
+    private com.travel.insurance.visitorbenefit.VisitorBenefitExpiryService visitorBenefitExpiryService;
+
     @BeforeEach
     void setUp() {
         claimService = new ClaimServiceImpl(
                 claimRepository, claimMapper, policyService, benefitService,
                 visitorService, insurerService, serviceProviderService, invoiceService,
                 medicalServiceService, icd11CodeService, procedureService,
-                currencyConversionService, eventPublisher, preauthorizationService, applicationEventPublisher, new ActorContext());
+                currencyConversionService, eventPublisher, preauthorizationService, applicationEventPublisher, new ActorContext(), visitorBenefitExpiryService);
         policyId = UUID.randomUUID();
         benefitId = UUID.randomUUID();
         visitorId = UUID.randomUUID();
@@ -2018,5 +2021,23 @@ class ClaimServiceImplTest {
     private ServiceProviderResponse providerResponse(UUID id, String name) {
         return new ServiceProviderResponse(id, name, null, null, null, null, null, null, null,
                 Instant.now(), Instant.now());
+    }
+
+    @Test
+    void createRejectsWhenVisitorBenefitIsExpired() {
+        when(policyService.getEntityById(policyId)).thenReturn(policyCoveredBy(insurerId));
+        when(benefitService.getEntityById(benefitId)).thenReturn(null);
+        when(insurerService.exists(insurerId)).thenReturn(true);
+        Visitor visitor = new Visitor();
+        visitor.setId(visitorId);
+        visitor.setPolicyId(policyId);
+        when(visitorService.getEntityById(visitorId)).thenReturn(visitor);
+        org.mockito.Mockito.doThrow(new IllegalStateException("Benefit expired"))
+                .when(visitorBenefitExpiryService).assertNotExpired(visitorId, benefitId);
+
+        assertThatThrownBy(() -> claimService.create(fullRequest()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Benefit expired");
+        verify(claimRepository, never()).save(any());
     }
 }

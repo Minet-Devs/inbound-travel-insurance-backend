@@ -44,6 +44,7 @@ import com.travel.insurance.preauthorization.dto.PreauthorizationResponse;
 import com.travel.insurance.serviceprovider.ServiceProviderService;
 import com.travel.insurance.visitor.Visitor;
 import com.travel.insurance.visitor.VisitorService;
+import com.travel.insurance.visitorbenefit.VisitorBenefitExpiryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -113,12 +114,14 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
     private final CurrencyConversionService currencyConversionService;
     private final MinetPreauthOutbox minetPreauthOutbox;
     private final ActorContext actorContext;
+    private final VisitorBenefitExpiryService visitorBenefitExpiryService;
 
     @Override
     public PreauthorizationResponse create(PreauthorizationRequest request) {
         Policy policy = validatePolicyActive(request.policyId());
         validateVisitorExists(request.visitorId());
         validateBenefitExists(request.benefitId());
+        visitorBenefitExpiryService.assertNotExpired(request.visitorId(), request.benefitId());
         icd11CodeService.getEntityById(request.icd11CodeId());
         serviceProviderService.getById(request.serviceProviderId());
         if (request.medicalServiceId() != null) {
@@ -144,6 +147,7 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         Policy policy = validatePolicyActive(request.policyId());
         validateVisitorExists(request.visitorId());
         validateBenefitExists(request.benefitId());
+        visitorBenefitExpiryService.assertNotExpired(request.visitorId(), request.benefitId());
         if (request.icd11CodeId() != null) {
             icd11CodeService.getEntityById(request.icd11CodeId());
         }

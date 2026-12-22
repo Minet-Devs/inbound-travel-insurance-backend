@@ -9,6 +9,7 @@ import com.travel.insurance.visitor.VisitorStatus;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface VisitorBenefitRepository extends JpaRepository<VisitorBenefit, UUID> {
@@ -19,6 +20,8 @@ public interface VisitorBenefitRepository extends JpaRepository<VisitorBenefit, 
 
     List<VisitorBenefit> findAllByExpiryDateLessThanEqualAndStatusNotIn(
             LocalDate expiryDate, Collection<VisitorStatus> statuses);
+
+    Optional<VisitorBenefit> findByVisitorIdAndBenefitId(UUID visitorId, UUID benefitId);
 
     boolean existsByVisitorIdAndBenefitId(UUID visitorId, UUID benefitId);
 

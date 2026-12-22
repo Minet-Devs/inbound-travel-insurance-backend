@@ -51,6 +51,7 @@ import com.travel.insurance.serviceprovider.ServiceProviderService;
 import com.travel.insurance.serviceprovider.dto.ServiceProviderResponse;
 import com.travel.insurance.visitor.Visitor;
 import com.travel.insurance.visitor.VisitorService;
+import com.travel.insurance.visitorbenefit.VisitorBenefitExpiryService;
 import com.travel.insurance.visitor.dto.VisitorResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -126,6 +127,7 @@ public class ClaimServiceImpl implements ClaimService {
     private final PreauthorizationService preauthorizationService;
     private final ApplicationEventPublisher applicationEventPublisher;
     private final ActorContext actorContext;
+    private final VisitorBenefitExpiryService visitorBenefitExpiryService;
 
     @Override
     public ClaimResponse create(ClaimRequest request) {
@@ -180,6 +182,7 @@ public class ClaimServiceImpl implements ClaimService {
         if (Boolean.TRUE.equals(preauth.convertedToClaim())) {
             throw new IllegalStateException("Pre-authorization has already been converted to a claim");
         }
+        visitorBenefitExpiryService.assertNotExpired(preauth.visitorId(), preauth.benefitId());
 
         Set<String> seenNumbers = new HashSet<>();
         for (ConvertInvoiceRequest invoice : request.invoices()) {
@@ -977,6 +980,7 @@ public class ClaimServiceImpl implements ClaimService {
             if (!policy.getId().equals(visitor.getPolicyId())) {
                 throw new IllegalStateException("Visitor does not belong to the claim's policy");
             }
+            visitorBenefitExpiryService.assertNotExpired(request.visitorId(), request.benefitId());
         }
 
         if (request.diagnosisIds() != null) {

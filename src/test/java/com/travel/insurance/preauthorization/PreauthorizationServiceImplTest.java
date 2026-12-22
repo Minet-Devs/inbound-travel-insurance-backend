@@ -130,13 +130,16 @@ class PreauthorizationServiceImplTest {
     private final UUID serviceProviderId = UUID.randomUUID();
     private final UUID medicalServiceId = UUID.randomUUID();
 
+    @Mock
+    private com.travel.insurance.visitorbenefit.VisitorBenefitExpiryService visitorBenefitExpiryService;
+
     @BeforeEach
     void setUp() {
         preauthorizationService = new PreauthorizationServiceImpl(
                 preauthorizationRepository, preauthorizationEnhancementRepository, preauthorizationItemRepository,
                 preauthorizationMapper, policyService, benefitService, visitorService, icd11CodeService,
                 serviceProviderService, insurerService, medicalServiceService, eventPublisher,
-                currencyConversionService, minetPreauthOutbox, new ActorContext());
+                currencyConversionService, minetPreauthOutbox, new ActorContext(), visitorBenefitExpiryService);
 
         lenient().when(policyService.getEntityById(policyId)).thenReturn(activePolicy());
         lenient().when(visitorService.getEntityById(visitorId)).thenReturn(visitor());
@@ -1712,5 +1715,20 @@ class PreauthorizationServiceImplTest {
     @SuppressWarnings("unchecked")
     private static Specification<Preauthorization> anySpecification() {
         return any(Specification.class);
+    }
+
+    @Test
+    void createRejectsWhenVisitorBenefitIsExpired() {
+        Policy activePolicy = new Policy();
+        activePolicy.setId(policyId);
+        activePolicy.setStatus(PolicyStatus.ACTIVE);
+        when(policyService.getEntityById(policyId)).thenReturn(activePolicy);
+        org.mockito.Mockito.doThrow(new IllegalStateException("Benefit expired"))
+                .when(visitorBenefitExpiryService).assertNotExpired(any(), any());
+
+        assertThatThrownBy(() -> preauthorizationService.create(validRequest()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Benefit expired");
+        verify(preauthorizationRepository, never()).save(any());
     }
 }
