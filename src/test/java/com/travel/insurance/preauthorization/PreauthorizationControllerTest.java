@@ -405,7 +405,8 @@ class PreauthorizationControllerTest {
         when(preauthorizationService.search(any(PreauthorizationSearchCriteria.class), any()))
                 .thenReturn(new PageImpl<>(List.of(sampleResponse(PreauthorizationStatus.PENDING))));
 
-        mockMvc.perform(get("/api/v1/preauthorizations").param("submissionChannel", "PROXY"))
+        mockMvc.perform(get("/api/v1/preauthorizations").param("submissionChannel", "PROXY")
+                        .param("source", "INBOUND"))
                 .andExpect(status().isOk());
 
         ArgumentCaptor<PreauthorizationSearchCriteria> criteria =
@@ -413,6 +414,8 @@ class PreauthorizationControllerTest {
         verify(preauthorizationService).search(criteria.capture(), any());
         assertThat(criteria.getValue().submissionChannel())
                 .isEqualTo(com.travel.insurance.common.domain.SubmissionChannel.PROXY);
+        assertThat(criteria.getValue().source())
+                .isEqualTo(com.travel.insurance.common.domain.RecordSource.INBOUND);
     }
 
     @Test

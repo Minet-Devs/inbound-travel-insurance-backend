@@ -5,6 +5,7 @@ import com.travel.insurance.common.crypto.EncryptedLocalDateConverter;
 import com.travel.insurance.common.crypto.EncryptedStringConverter;
 import com.travel.insurance.common.crypto.EnvEncryptionKeyProvider;
 import com.travel.insurance.common.crypto.FieldEncryptionService;
+import com.travel.insurance.common.domain.RecordSource;
 import com.travel.insurance.config.JpaAuditingConfig;
 import com.travel.insurance.invoice.Invoice;
 import com.travel.insurance.visitor.Gender;
@@ -125,6 +126,16 @@ class ClaimSpecificationsTest {
         assertThat(ids(ClaimSpecifications.createdBetween(now.minus(1, ChronoUnit.HOURS), now.plus(1, ChronoUnit.HOURS))))
                 .hasSize(3);
         assertThat(ids(ClaimSpecifications.createdBetween(now.plus(1, ChronoUnit.DAYS), null))).isEmpty();
+    }
+
+    @Test
+    void sourceSeparatesClaimsCreatedHereFromImportedOnes() {
+        claimRepository.findById(bare.getId()).orElseThrow().setSource(RecordSource.MINET);
+        entityManager.flush();
+
+        assertThat(ids(ClaimSpecifications.source(RecordSource.INBOUND)))
+                .containsExactlyInAnyOrder(flagged.getId(), clean.getId());
+        assertThat(ids(ClaimSpecifications.source(RecordSource.MINET))).containsExactly(bare.getId());
     }
 
     @Test

@@ -1110,7 +1110,7 @@ class PreauthorizationServiceImplTest {
                 .thenReturn(new PageImpl<>(List.of(pendingPreauthorization())));
 
         Page<PreauthorizationResponse> result = preauthorizationService.search(
-                new PreauthorizationSearchCriteria(null, null, null, null, null, null, null, " A1234567 ", null), pageable);
+                new PreauthorizationSearchCriteria(null, null, null, null, null, null, null, " A1234567 ", null, null), pageable);
 
         assertThat(result.getContent()).hasSize(1);
         verify(visitorService).findIdByPassportNumber("A1234567");
@@ -1124,7 +1124,7 @@ class PreauthorizationServiceImplTest {
         when(preauthorizationRepository.findAll(anySpecification(), eq(pageable))).thenReturn(Page.empty(pageable));
 
         Page<PreauthorizationResponse> result = preauthorizationService.search(
-                new PreauthorizationSearchCriteria(null, null, null, null, null, null, null, "NOPE", null), pageable);
+                new PreauthorizationSearchCriteria(null, null, null, null, null, null, null, "NOPE", null, null), pageable);
 
         assertThat(result.getContent()).isEmpty();
     }
