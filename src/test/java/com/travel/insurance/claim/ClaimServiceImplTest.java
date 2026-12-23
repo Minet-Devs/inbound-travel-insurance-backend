@@ -697,7 +697,7 @@ class ClaimServiceImplTest {
         when(claimRepository.findAll(any(Specification.class), eq(pageable))).thenReturn(new PageImpl<>(List.of()));
 
         claimService.search(new ClaimSearchCriteria(null, "  A123 ", null, null, null, null, null, null,
-                null, null, null, null, null), pageable);
+                null, null, null, null, null, null), pageable);
 
         verify(invoiceService).findClaimIdsByInvoiceNumber("A123");
         verify(visitorService).findIdByPassportNumber("A123");
@@ -717,7 +717,7 @@ class ClaimServiceImplTest {
         when(claimRepository.count(any(Specification.class))).thenReturn(1L, 5L);
 
         ClaimListSummary summary = claimService.summary(new ClaimSearchCriteria(ClaimStatus.PAID, null, null, null,
-                null, null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null));
 
         assertThat(summary.total()).isEqualTo(7);
         assertThat(summary.countsByStatus()).containsOnlyKeys(ClaimStatus.values());

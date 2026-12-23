@@ -1,5 +1,6 @@
 package com.travel.insurance.preauthorization.dto;
 
+import com.travel.insurance.common.domain.RecordSource;
 import com.travel.insurance.common.domain.SubmissionChannel;
 import com.travel.insurance.preauthorization.PreauthorizationStatus;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -17,6 +18,7 @@ import java.util.UUID;
  *   <li>{@code q} — passport number (exact), ICD-11 code or title (contains), or a pre-auth id.
  *       Visitor names are encrypted at rest and cannot be searched.</li>
  *   <li>{@code submissionChannel} — DIRECT (raised by the facility in the Minet provider portal) or PROXY.</li>
+ *   <li>{@code source} — INBOUND (created in this system) or MINET (imported from Minet).</li>
  *   <li>{@code dateFrom}/{@code dateTo} — inclusive, on the created date (UTC).</li>
  * </ul>
  * Org-scoped users are always pinned to their own insurer / service provider on top of these.
@@ -29,20 +31,21 @@ public record PreauthorizationSearchCriteria(
         UUID insurerId,
         List<UUID> insurerIds,
         List<UUID> serviceProviderIds,
-        SubmissionChannel submissionChannel
+        SubmissionChannel submissionChannel,
+        RecordSource source
 ) {
 
     public static PreauthorizationSearchCriteria none() {
-        return new PreauthorizationSearchCriteria(null, null, null, null, null, null, null, null);
+        return new PreauthorizationSearchCriteria(null, null, null, null, null, null, null, null, null);
     }
 
     public static PreauthorizationSearchCriteria byInsurer(UUID insurerId) {
-        return new PreauthorizationSearchCriteria(null, null, null, null, insurerId, null, null, null);
+        return new PreauthorizationSearchCriteria(null, null, null, null, insurerId, null, null, null, null);
     }
 
     public PreauthorizationSearchCriteria withoutStatus() {
         return new PreauthorizationSearchCriteria(null, q, dateFrom, dateTo, insurerId, insurerIds,
-                serviceProviderIds, submissionChannel);
+                serviceProviderIds, submissionChannel, source);
     }
 
     public boolean hasSearch() {
