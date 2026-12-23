@@ -5,6 +5,7 @@ import com.travel.insurance.common.crypto.EncryptedLocalDateConverter;
 import com.travel.insurance.common.crypto.EncryptedStringConverter;
 import com.travel.insurance.common.crypto.EnvEncryptionKeyProvider;
 import com.travel.insurance.common.crypto.FieldEncryptionService;
+import com.travel.insurance.common.domain.RecordSource;
 import com.travel.insurance.config.JpaAuditingConfig;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
@@ -91,6 +92,15 @@ class PreauthorizationSpecificationsTest {
         assertThat(ids(PreauthorizationSpecifications.attributeIn("serviceProviderId", Set.of(providerB))
                 .and(PreauthorizationSpecifications.attributeEquals("insurerId", insurerA))))
                 .containsExactly(incompleteA.getId());
+    }
+
+    @Test
+    void filtersBySource() {
+        preauthorizationRepository.findById(approvedB.getId()).orElseThrow().setSource(RecordSource.MINET);
+        entityManager.flush();
+
+        assertThat(ids(PreauthorizationSpecifications.attributeEquals("source", RecordSource.INBOUND)))
+                .containsExactlyInAnyOrder(pendingA.getId(), incompleteA.getId());
     }
 
     @Test

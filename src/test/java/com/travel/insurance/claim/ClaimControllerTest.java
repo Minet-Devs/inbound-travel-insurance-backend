@@ -1,5 +1,6 @@
 package com.travel.insurance.claim;
 
+import com.travel.insurance.common.domain.RecordSource;
 import com.travel.insurance.common.domain.SubmissionChannel;
 import com.travel.insurance.common.domain.VisitType;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -172,6 +173,7 @@ class ClaimControllerTest {
                         .param("sentToMinet", "false")
                         .param("flags", "NO_PREAUTH,OUTSIDE_STAY")
                         .param("submissionChannel", "DIRECT")
+                        .param("source", "INBOUND")
                         .param("sort", "claimedAmountBase,asc"))
                 .andExpect(status().isOk());
 
@@ -180,7 +182,7 @@ class ClaimControllerTest {
                         LocalDate.of(2026, 10, 31), List.of(benefitA, benefitB), List.of(providerId), true,
                         List.of(insurer), new BigDecimal("10.5"), new BigDecimal("500"), false,
                         List.of(ClaimAttentionFlag.NO_PREAUTH, ClaimAttentionFlag.OUTSIDE_STAY),
-                        SubmissionChannel.DIRECT)),
+                        SubmissionChannel.DIRECT, RecordSource.INBOUND)),
                 argThat(pageable -> pageable.getSort().equals(Sort.by(Sort.Direction.ASC, "claimedAmountBase"))));
     }
 

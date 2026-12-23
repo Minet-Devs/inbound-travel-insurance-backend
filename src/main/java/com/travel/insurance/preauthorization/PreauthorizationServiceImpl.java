@@ -914,6 +914,9 @@ public class PreauthorizationServiceImpl implements PreauthorizationService {
         if (criteria.submissionChannel() != null) {
             specs.add(criteria.submissionChannel().on("minetPreauthType"));
         }
+        if (criteria.source() != null) {
+            specs.add(PreauthorizationSpecifications.attributeEquals("source", criteria.source()));
+        }
         if (criteria.status() != null) {
             specs.add(PreauthorizationSpecifications.attributeEquals("status", criteria.status()));
         }

@@ -1,5 +1,6 @@
 package com.travel.insurance.claim.dto;
 
+import com.travel.insurance.common.domain.RecordSource;
 import com.travel.insurance.common.domain.SubmissionChannel;
 import com.travel.insurance.claim.ClaimAttentionFlag;
 import com.travel.insurance.claim.ClaimStatus;
@@ -22,6 +23,7 @@ import java.util.UUID;
  *       provider is listed, or (when {@code providerUnlinked}) it has no provider.</li>
  *   <li>{@code minAmountBase}/{@code maxAmountBase} — inclusive, on {@code claimedAmountBase} (USD).</li>
  *   <li>{@code flags} — matches a claim with <em>any</em> of the listed flags.</li>
+ *   <li>{@code source} — INBOUND (created in this system) or MINET (imported from Minet).</li>
  * </ul>
  */
 public record ClaimSearchCriteria(
@@ -37,16 +39,19 @@ public record ClaimSearchCriteria(
         BigDecimal maxAmountBase,
         Boolean sentToMinet,
         List<ClaimAttentionFlag> flags,
-        SubmissionChannel submissionChannel
+        SubmissionChannel submissionChannel,
+        RecordSource source
 ) {
 
     public static ClaimSearchCriteria none() {
-        return new ClaimSearchCriteria(null, null, null, null, null, null, null, null, null, null, null, null, null);
+        return new ClaimSearchCriteria(null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null);
     }
 
     public ClaimSearchCriteria withoutStatus() {
         return new ClaimSearchCriteria(null, q, dateFrom, dateTo, benefitIds, serviceProviderIds,
-                providerUnlinked, insurerIds, minAmountBase, maxAmountBase, sentToMinet, flags, submissionChannel);
+                providerUnlinked, insurerIds, minAmountBase, maxAmountBase, sentToMinet, flags, submissionChannel,
+                source);
     }
 
     public boolean hasSearch() {

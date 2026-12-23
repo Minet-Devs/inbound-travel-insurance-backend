@@ -422,6 +422,9 @@ public class ClaimServiceImpl implements ClaimService {
         if (criteria.submissionChannel() != null) {
             specs.add(criteria.submissionChannel().on("minetClaimType"));
         }
+        if (criteria.source() != null) {
+            specs.add(ClaimSpecifications.source(criteria.source()));
+        }
         if (criteria.sentToMinet() != null) {
             specs.add(ClaimSpecifications.sentToMinet(criteria.sentToMinet()));
         }
