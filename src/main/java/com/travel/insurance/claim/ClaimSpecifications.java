@@ -1,5 +1,6 @@
 package com.travel.insurance.claim;
 
+import com.travel.insurance.common.domain.RecordSource;
 import com.travel.insurance.invoice.Invoice;
 import com.travel.insurance.visitor.Visitor;
 import jakarta.persistence.criteria.Expression;
@@ -82,6 +83,10 @@ final class ClaimSpecifications {
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };
+    }
+
+    static Specification<Claim> source(RecordSource source) {
+        return (root, query, cb) -> cb.equal(root.get("source"), source);
     }
 
     static Specification<Claim> sentToMinet(boolean sent) {
