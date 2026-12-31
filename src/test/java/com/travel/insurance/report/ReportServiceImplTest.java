@@ -324,16 +324,16 @@ class ReportServiceImplTest {
         assertThat(sheet.getLastRowNum()).isEqualTo(1);
         List<String> headers = new ArrayList<>();
         sheet.getRow(0).forEach(c -> headers.add(c.getStringCellValue()));
-        assertThat(headers).containsExactly("Visitor Name", "Gender", "Age", "Passport Number", "Nationality",
+        assertThat(headers).containsExactly("Visitor Name", "Gender", "Date of Birth", "Age", "Passport Number", "Nationality",
                 "Travel Dates", "Email", "Telephone", "Insurer Name", "Created Date");
         List<String> row = new ArrayList<>();
         sheet.getRow(1).forEach(c -> row.add(c.getCellType() == org.apache.poi.ss.usermodel.CellType.NUMERIC
                 ? String.valueOf((int) c.getNumericCellValue()) : c.getStringCellValue()));
-        assertThat(row).containsExactly("Jane Traveler", "FEMALE", "36", "P1234567", "German",
+        assertThat(row).containsExactly("Jane Traveler", "FEMALE", "1990-05-12", "36", "P1234567", "German",
                 "2026-08-01 to 2026-11-01", "jane@example.com", "+254700000000", "Minet Insurance",
                 "05 Aug 2026 10:30");
         // Age is a real number cell so it can be sorted and filtered in Excel.
-        assertThat(sheet.getRow(1).getCell(2).getCellType()).isEqualTo(org.apache.poi.ss.usermodel.CellType.NUMERIC);
+        assertThat(sheet.getRow(1).getCell(3).getCellType()).isEqualTo(org.apache.poi.ss.usermodel.CellType.NUMERIC);
     }
 
     @Test
@@ -345,7 +345,7 @@ class ReportServiceImplTest {
 
         Sheet sheet = readSheet(reportService.generateVisitorReportExcel(null, null, null, null));
 
-        assertThat(sheet.getRow(1).getCell(2).getStringCellValue()).isEmpty();
+        assertThat(sheet.getRow(1).getCell(3).getStringCellValue()).isEmpty();
     }
 
     @Test

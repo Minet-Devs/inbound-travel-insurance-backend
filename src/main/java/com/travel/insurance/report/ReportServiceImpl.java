@@ -346,7 +346,7 @@ public class ReportServiceImpl implements ReportService {
         try (Workbook workbook = new XSSFWorkbook()) {
             Sheet sheet = workbook.createSheet("Visitors");
             CellStyle headerStyle = createHeaderStyle(workbook);
-            String[] headers = {"Visitor Name", "Gender", "Age", "Passport Number", "Nationality",
+            String[] headers = {"Visitor Name", "Gender", "Date of Birth", "Age", "Passport Number", "Nationality",
                     "Travel Dates", "Email", "Telephone", "Insurer Name", "Created Date"};
             Row headerRow = sheet.createRow(0);
             for (int i = 0; i < headers.length; i++) {
@@ -358,14 +358,15 @@ public class ReportServiceImpl implements ReportService {
                 setCell(row, 0, v.fullName(), null);
                 setCell(row, 1, v.gender(), null);
                 // Age at the travel start date (the age used for the premium tier); blank when unknown.
-                setCell(row, 2, v.age(), null);
-                setCell(row, 3, v.passportNumber(), null);
-                setCell(row, 4, v.nationality(), null);
-                setCell(row, 5, v.dateIn() + " to " + v.dateOut(), null);
-                setCell(row, 6, v.email(), null);
-                setCell(row, 7, v.phoneNumber(), null);
-                setCell(row, 8, insurerNames.get(v.insurerId()), null);
-                setCell(row, 9, v.createdDate() != null
+                setCell(row, 2, v.dateOfBirth() != null ? v.dateOfBirth().toString() : "", null);
+                setCell(row, 3, v.age(), null);
+                setCell(row, 4, v.passportNumber(), null);
+                setCell(row, 5, v.nationality(), null);
+                setCell(row, 6, v.dateIn() + " to " + v.dateOut(), null);
+                setCell(row, 7, v.email(), null);
+                setCell(row, 8, v.phoneNumber(), null);
+                setCell(row, 9, insurerNames.get(v.insurerId()), null);
+                setCell(row, 10, v.createdDate() != null
                         ? v.createdDate().atOffset(ZoneOffset.UTC).format(
                         DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm")) : "", null);
             }
